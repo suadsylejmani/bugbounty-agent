@@ -1,0 +1,24 @@
+# bugbounty-agent application configuration.
+# Paths are resolved relative to this file's directory unless absolute.
+
+# root: defaults to the directory containing this file.
+# root: "."
+
+# Directory overrides (optional; defaults shown).
+# programs_dir: programs
+# state_dir: state
+# evidence_dir: evidence
+# reports_dir: reports
+# database_path: state/bugbounty.db
+# audit_jsonl_path: state/audit.jsonl
+
+# Persist request/response evidence for every allowed request.
+store_evidence: true
+max_evidence_body_bytes: 1048576
+
+# Install the process-wide socket guard so nothing but the controlled HTTP
+# client can open a network connection. Strongly recommended.
+enforce_network_guard: true
+
+default_timeout_seconds: 20.0
+user_agent: "bugbounty-agent/0.1.0 (authorized research harness)"

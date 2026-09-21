@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.DS_Store
+
+# Runtime artifacts: never commit engagement data.
+state/*
+!state/.gitkeep
+evidence/*
+!evidence/.gitkeep
+reports/*
+!reports/.gitkeep
+
+# Local overrides
+bugbounty.local.yaml

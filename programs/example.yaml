@@ -1,0 +1,74 @@
+# Example program definition.
+#
+# Copy this file, rename it to <slug>.yaml, and fill it in from the program's
+# published policy page. The scope you write here is the scope the harness
+# enforces -- anything you do not list is UNKNOWN, and UNKNOWN is blocked.
+
+slug: example
+name: Example Corp Public Program
+platform: hackerone            # hackerone | bugcrowd | intigriti | private | other
+handle: example
+status: active                 # active | paused | archived  (only active can be touched)
+
+researcher_handle: your-handle
+contact: security@example.com
+policy_url: https://hackerone.com/example
+notes: >
+  Authorization: public program, policy read on 2026-09-21.
+  Testing window: any. No DoS, no social engineering, no automated scanning
+  above 1 req/s.
+
+scope:
+  # Evaluated first: an out-of-scope match always wins.
+  out_of_scope:
+    - type: wildcard
+      value: "*.corp.example.com"
+      note: Internal corporate estate
+    - type: domain
+      value: status.example.com
+      note: Third-party hosted
+    - type: url
+      value: https://www.example.com/admin/
+      note: Staff-only area, excluded by policy
+
+  in_scope:
+    - type: domain
+      value: example.com
+      note: Apex. Wildcards below do NOT cover the apex -- list it explicitly.
+    - type: wildcard
+      value: "*.example.com"
+      note: All sub-domains
+    - type: url
+      value: https://api.example.com/v1/
+      note: Public API, v1 paths only
+    # IP ranges use documentation space here. Note that with
+    # block_private_networks: true the policy layer still refuses reserved
+    # ranges -- scope and policy are independent gates, by design.
+    - type: cidr
+      value: 198.51.100.0/24
+      note: Example of a CIDR rule
+
+policy:
+  allowed_methods: [GET, HEAD, OPTIONS]
+  allowed_schemes: [https]
+  allowed_ports: [443]
+  blocked_path_patterns:
+    - "(?i)/logout"
+    - "(?i)/signout"
+    - "(?i)/delete"
+    - "(?i)/unsubscribe"
+  block_private_networks: true
+  resolve_dns: false           # true also refuses hosts that resolve internally
+  max_request_body_bytes: 0    # read-only by default
+  follow_redirects: false      # when true, every hop is re-checked against scope
+  required_headers:
+    X-Bug-Bounty: "your-handle"
+
+rate_limit:
+  requests_per_second: 1.0
+  burst: 2
+  per_host_requests_per_second: 0.5
+  per_host_burst: 1
+  min_interval_seconds: 0.0
+  max_requests_per_day: 2000
+  max_wait_seconds: 30.0
