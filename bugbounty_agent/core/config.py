@@ -138,6 +138,10 @@ class AppConfig(BaseModel):
     def findings_path(self) -> Path:
         return self.state_dir / "findings.json"
 
+    @property
+    def approvals_path(self) -> Path:
+        return self.state_dir / "approvals.json"
+
     def finding_evidence_dir(self, finding_id: str) -> Path:
         """Evidence directory for one finding: ``evidence/<finding-id>/``."""
         return self.evidence_dir / finding_id

@@ -45,6 +45,7 @@ class PolicyConfig(BaseModel):
     allowed_schemes: tuple[str, ...] = ("https",)
     allowed_ports: tuple[int, ...] = (443,)
     blocked_path_patterns: tuple[str, ...] = ()
+    sensitive_path_patterns: tuple[str, ...] = ()
     allowed_path_prefixes: tuple[str, ...] = ()
     denied_query_params: tuple[str, ...] = ()
     block_private_networks: bool = True
@@ -70,7 +71,7 @@ class PolicyConfig(BaseModel):
             raise ValueError(f"unsupported scheme(s): {sorted(unsupported)}")
         return schemes
 
-    @field_validator("blocked_path_patterns")
+    @field_validator("blocked_path_patterns", "sensitive_path_patterns")
     @classmethod
     def _valid_patterns(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         for pattern in value:

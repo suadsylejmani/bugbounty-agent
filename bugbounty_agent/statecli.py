@@ -17,6 +17,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from .core.approvals import ApprovalCategory, ApprovalStore
 from .core.config import AppConfig
 from .core.engagement import (
     EngagementState,
@@ -45,7 +46,6 @@ engagement_app = typer.Typer(help="Persistent engagement state (stop/resume).", 
 hypothesis_app = typer.Typer(help="Hypotheses (IDEA … READY_FOR_REPORT).", no_args_is_help=True)
 finding_app = typer.Typer(help="Findings (CANDIDATE … READY_FOR_MANUAL_REVIEW).", no_args_is_help=True)
 evidence_app = typer.Typer(help="Attach evidence to a finding.", no_args_is_help=True)
-report_app = typer.Typer(help="Generate report drafts from validated findings.", no_args_is_help=True)
 
 # Filled in by cli.py so these commands honour --config.
 _CONFIG_STATE: dict[str, Any] = {"config_path": None}
@@ -135,8 +135,9 @@ def engagement_start(
 
 
 @engagement_app.command("show")
+@engagement_app.command("status")
 def engagement_show() -> None:
-    """Show the active engagement state."""
+    """Show the active engagement state (alias: status)."""
     store = _store()
     state = store.load_engagement()
     if state is None:
@@ -764,10 +765,116 @@ def evidence_attach(
         console.print(f"  evidence/{escape(ref)}")
 
 
-# ============================================================ report
+# ============================================================ approvals
 
-@report_app.command("draft")
-def report_draft(
+approve_app = typer.Typer(help="Manual approval gates.", no_args_is_help=True)
+
+
+@approve_app.command("grant")
+def approve_grant(
+    program: Annotated[str, typer.Argument(help="Program slug.")],
+    category: Annotated[ApprovalCategory, typer.Option("--category", help="What is being approved.")],
+    reason: Annotated[str, typer.Option("--reason", help="Why it is safe to proceed.")],
+    target: Annotated[str, typer.Option("--target", help="Host, or * for any.")] = "*",
+    by: Annotated[str, typer.Option("--by")] = "operator",
+    expires_min: Annotated[int | None, typer.Option("--expires-min", help="Expiry in minutes.")] = None,
+    session: Annotated[bool, typer.Option("--session", help="Reusable for the session (not one-shot).")] = False,
+) -> None:
+    """Grant a manual approval so a gated action may proceed."""
+    store = ApprovalStore(_config().approvals_path)
+    record = store.grant(
+        program, category, target=target, reason=reason, granted_by=by,
+        one_shot=not session, expires_minutes=expires_min,
+    )
+    _note_engagement(EngagementStore(_config()), f"approval granted {record.id} ({category.value})")
+    console.print(
+        Panel(
+            f"id:       {record.id}\n"
+            f"program:  {escape(program)}\n"
+            f"category: [bold]{category.value}[/]\n"
+            f"target:   {escape(target)}\n"
+            f"scope:    {'session (reusable)' if session else 'one-shot'}"
+            + (f", expires in {expires_min}m" if expires_min else ""),
+            title="[green]approval granted[/]",
+        )
+    )
+
+
+@approve_app.command("list")
+def approve_list(
+    program: Annotated[str | None, typer.Option("--program", "-p")] = None,
+) -> None:
+    """List active approvals."""
+    store = ApprovalStore(_config().approvals_path)
+    active = store.active(program)
+    if not active:
+        console.print("[yellow]no active approvals[/]")
+        return
+    table = Table(title="active approvals")
+    table.add_column("id", style="bold")
+    table.add_column("program")
+    table.add_column("category")
+    table.add_column("target")
+    table.add_column("kind")
+    table.add_column("reason", style="dim")
+    for record in active:
+        kind = "one-shot" if record.one_shot else "session"
+        table.add_row(
+            record.id, record.program, record.category.value,
+            escape(record.target), kind, escape(record.reason[:40]),
+        )
+    console.print(table)
+
+
+@approve_app.command("revoke")
+def approve_revoke(approval_id: Annotated[str, typer.Argument()]) -> None:
+    """Revoke an approval by id."""
+    store = ApprovalStore(_config().approvals_path)
+    if store.revoke(approval_id):
+        console.print(f"[green]revoked[/] {approval_id}")
+    else:
+        _fail(f"no approval {approval_id}")
+
+
+# ============================================================ finding validate
+
+def finding_validate(
+    finding_id: Annotated[str, typer.Argument()],
+    by: Annotated[str, typer.Option("--by")] = "validation",
+) -> None:
+    """Attempt to validate a finding, stepping through VALIDATING as needed.
+
+    A convenience over ``finding state``: it moves a CANDIDATE to VALIDATING
+    first, then to VALIDATED, and prints the gate's blockers if it refuses.
+    """
+    store = _store()
+    book = store.load_findings()
+    try:
+        finding = book.get(finding_id)
+    except KeyError as exc:
+        _fail(str(exc))
+    if finding.state is FindingState.CANDIDATE:
+        store.set_finding_state(finding, FindingState.VALIDATING)
+    if finding.state is not FindingState.VALIDATING:
+        _fail(f"{finding.id} is {finding.state.value}; cannot validate from here")
+    finding.validation.validated_by = by
+    try:
+        store.set_finding_state(finding, FindingState.VALIDATED)
+    except StateError as exc:
+        book.upsert(finding)
+        store.save_findings(book)
+        err_console.print(Panel(escape(str(exc)), title="[bold red]not validated[/]", border_style="red"))
+        raise typer.Exit(code=1) from exc
+    book.upsert(finding)
+    store.save_findings(book)
+    store.write_evidence_metadata(finding)
+    _note_engagement(store, f"finding {finding.id} VALIDATED")
+    console.print(f"{finding.id}: [green]VALIDATED[/]")
+
+
+# ============================================================ report command
+
+def report_command(
     finding_id: Annotated[str, typer.Argument()],
     show: Annotated[bool, typer.Option("--show", help="Print the draft after writing.")] = False,
 ) -> None:
@@ -791,9 +898,24 @@ def report_draft(
         Panel(
             f"draft:  {escape(path)}\n"
             f"state:  [bold green]{finding.state.value}[/]\n\n"
-            "A human reviews and decides whether to submit. Nothing was submitted.",
+            "A human reviews and decides whether to submit. Report submission and\n"
+            "public disclosure are manual and gated — nothing was submitted.",
             title="[green]report draft ready[/]",
         )
     )
     if show:
         console.print(markdown)
+
+
+# ============================================================ plural groups
+
+# `findings` / `hypotheses` mirror the singular groups for the read commands,
+# and add `findings validate`. Same functions, no duplicated logic.
+findings_app = typer.Typer(help="Findings (list/show/validate).", no_args_is_help=True)
+findings_app.command("list")(finding_list)
+findings_app.command("show")(finding_show)
+findings_app.command("validate")(finding_validate)
+
+hypotheses_app = typer.Typer(help="Hypotheses (list/show).", no_args_is_help=True)
+hypotheses_app.command("list")(hypothesis_list)
+hypotheses_app.command("show")(hypothesis_show)

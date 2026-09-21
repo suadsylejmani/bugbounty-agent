@@ -11,15 +11,18 @@ Every request goes through a single controlled client that runs the same
 pipeline each time:
 
 ```
-halt check -> scope check -> policy check -> rate limit -> HTTP request -> audit logging
+halt -> scope -> program policy -> approval gate -> rate limit
+     -> request -> evidence capture -> audit log -> state update
 ```
 
 If any gate refuses, no packet leaves the machine and the refusal is written
 to an append-only audit log.
 
-> **Status:** v0.1 — foundations plus program profiles. There is deliberately
-> no autonomous security testing here: no scanners, no payloads, no
-> exploitation. This is the harness those things would have to run inside.
+> **Status:** v0.1 — a Claude Code operated workspace. Claude Code is the
+> intelligence; this repository provides the safe tools and the persistent
+> state. There is deliberately no autonomous, API-driven agent and no
+> automated scanning, exploitation, submission or disclosure. Those are
+> human or human-approved acts.
 
 ---
 
@@ -149,6 +152,9 @@ cannot claim enforcement it does not have.
 │   └── workflows/            # sequential agent composition
 ├── CLAUDE.md                 # how Claude Code operates this workspace
 ├── agents/                   # Claude Code role instructions (*.md)
+├── tools/                    # gated utilities: http_request, browser, curl,
+│                             #   js_extract, scope_check, evidence, state
+├── examples/demo_engagement.py  # runnable local demo of the full workflow
 ├── programs/                 # one file or one directory per engagement
 ├── state/                    # engagement.json, hypotheses.json, findings.json,
 │                             #   sessions/, halts/, SQLite DB (gitignored)
@@ -198,14 +204,44 @@ bb finding state FINDING-001 VALIDATED
 bb report draft FINDING-001                # -> reports/drafts/FINDING-001.md
 ```
 
-## Install
+## Installation
 
 Python 3.12+.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
+bb init                    # create state/, evidence/, reports/ and the audit DB
 ```
+
+The scope-gated browser helper is optional:
+
+```bash
+pip install -e ".[browser]" && python -m playwright install chromium
+```
+
+Try the whole workflow locally, against a bundled loopback app (no external
+traffic):
+
+```bash
+python examples/demo_engagement.py
+```
+
+## Starting Claude Code in the repo
+
+This repository is meant to be *operated by Claude Code*. Open it with the
+Claude Code CLI or the desktop app:
+
+```bash
+cd bugbounty-agent
+claude          # or open the folder in the Claude Code desktop app
+```
+
+`CLAUDE.md` is loaded automatically and is the operating contract: Claude
+reasons and decides; the `bb` CLI and the `tools/` scripts enforce scope, the
+approval gate, rate limits, evidence capture and the audit log. See
+[Claude Code Session Workflow](#claude-code-session-workflow) below for the
+prompt to start with.
 
 ## Use
 
@@ -214,22 +250,23 @@ bb init                               # create dirs + audit DB
 bb programs list                      # every configured program
 bb program show nba                   # scope, constraints, rate budget
 bb program show nba --assets          # ... and list the scope rules
-bb scope check www.nba.com            # exit 0 only if IN_SCOPE
+bb scope list nba                     # every in/out-of-scope rule
+bb scope show nba www.nba.com         # how one asset classifies, and why
+bb scope check nba www.nba.com        # exit 0 only if IN_SCOPE
 bb rules show nba                     # rules and how each is enforced
-bb rules show nba -r no-brute-force   # one rule in full
 bb rules policy nba                   # render policy.md
 bb halt show nba                      # is testing stopped?
+bb approve list                       # active manual approvals
 bb fetch nba https://www.nba.com/     # one controlled request
 bb audit tail -n 20
 ```
 
 `bba` still works as an alias for `bb`.
 
-`bb scope check` takes targets, not a slug. With `-p/--program` it checks
-that program; otherwise it uses `default_program` from `bugbounty.yaml`, and
-failing that checks every program — a target passes only if some program
-lists it and none excludes it. Exit code is 0 only when every target is
-`IN_SCOPE`, so it composes with shell conditionals.
+`bb scope check` accepts either `<program> <target>...` (first arg is the
+program when it is a known slug) or just `<target>...` with `-p/--program` (or
+`default_program`, else every program). Exit code is 0 only when every target
+is `IN_SCOPE`, so it composes with shell conditionals.
 
 ### Stopping
 
@@ -262,6 +299,140 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+## Beginning an engagement
+
+An engagement is the persistent record of working one program. Start it, and a
+session opens:
+
+```bash
+bb engagement start nba --target www.nba.com
+bb engagement status              # program, stage, open hypotheses, findings, tasks
+```
+
+`start` sets the active program, moves the stage to `SCOPE`, and opens a
+session log under `state/sessions/`. From here the workflow is
+`SCOPE → RESEARCH → RECON → HYPOTHESES → TESTING → CANDIDATE → VALIDATION →
+REPORT DRAFT → HUMAN REVIEW` (see `CLAUDE.md`). Advance a stage with
+`bb engagement stage <STAGE>`, and leave breadcrumbs with
+`bb engagement note "…"` and `bb engagement task "…"`.
+
+## Resuming an engagement
+
+Because everything is persisted, a later session picks up exactly where the
+last one stopped:
+
+```bash
+bb engagement resume
+```
+
+`resume` prints a briefing — active program, current stage, open hypotheses,
+findings by state, pending tasks, and the last session's trail — then opens a
+fresh session. It is the first thing to run when reopening the repo. If
+testing was halted, `bb halt show <program>` exits non-zero and resume tells
+you why; nothing is fetched until it is cleared.
+
+## How scope checking works
+
+Scope is imported per program (for the bundled NBA profile, from the archived
+HackerOne export) into `programs/<slug>/scope.yaml` and `exclusions.yaml`. The
+scope engine classifies any target as one of three values, and **only
+`IN_SCOPE` permits traffic**:
+
+```bash
+bb scope check nba www.nba.com        # IN_SCOPE     → exit 0
+bb scope check nba cms.nba.com        # OUT_OF_SCOPE → exit 1
+bb scope check nba api.example.com    # UNKNOWN      → exit 1
+bb scope show  nba www.nba.com        # the matched rule and the reason
+```
+
+Evaluation is deny-first (an exclusion beats any in-scope rule) and
+default-deny (anything unlisted is `UNKNOWN`, blocked as hard as an explicit
+exclusion). The classification is not advisory: when a request is made, the
+controlled client re-runs it, and an `UNKNOWN`/`OUT_OF_SCOPE` target is
+refused before a socket opens and logged to the audit trail. A finding is
+stamped with its scope status by the engine, and it cannot be validated unless
+that status is `IN_SCOPE`.
+
+## How findings are stored
+
+Findings live in `state/findings.json`, one record each, carrying: id,
+program, target, endpoint, timestamps, account/role, hypothesis link,
+prerequisites, request/response/payload, observed vs expected result,
+reproduction count, demonstrated vs theoretical impact, scope status, evidence
+references, severity, state, notes, and a validation record.
+
+Evidence for a finding lives under `evidence/<finding-id>/`:
+
+```
+evidence/FINDING-001/
+├── metadata.json
+├── request.txt        # redacted on write
+├── response.txt       # redacted on write
+├── reproduction.md
+└── screenshots/
+```
+
+Text captures are scrubbed of Authorization/Cookie headers, JWTs, keys, query
+and JSON secrets, and — with `--redact-pii` — emails, as they are written.
+
+A finding moves `CANDIDATE → VALIDATING → VALIDATED → READY_FOR_MANUAL_REVIEW`
+(or `REJECTED`). The `VALIDATED` step is a gate, enforced mechanically:
+
+```bash
+bb findings validate FINDING-001      # runs the gate; prints blockers if any
+```
+
+It refuses unless the target is `IN_SCOPE`, the issue was reproduced at least
+twice, evidence exists on disk, a real boundary/impact is demonstrated,
+alternative explanations are recorded, and program exclusions were checked.
+
+## How report drafts are generated
+
+Drafts come **only** from `VALIDATED` findings:
+
+```bash
+bb report FINDING-001
+```
+
+This renders `reports/drafts/FINDING-001.md` with a fixed structure — Title,
+Asset, Weakness/CWE, Severity, Summary, Prerequisites, Steps to Reproduce,
+PoC, Observed Result, Expected Result, Impact, Evidence, Optional Remediation —
+filled from the finding's recorded data. Anything not recorded is marked as a
+gap, never invented. The finding then moves to `READY_FOR_MANUAL_REVIEW`.
+There is no submit or disclose command: a human takes it from there.
+
+## Claude Code Session Workflow
+
+Open the repo with Claude Code and start with a prompt like this:
+
+```text
+Start the engagement for <program>.
+
+Read CLAUDE.md.
+Load the program configuration and imported scope.
+Load any existing engagement state.
+Confirm the program profile and current scope before active testing.
+Continue from the current workflow stage.
+Maintain hypotheses, findings, evidence, and session state as you work.
+Do not submit anything automatically.
+```
+
+Claude Code will then, per `CLAUDE.md`:
+
+1. read `CLAUDE.md` and the role files under `agents/`;
+2. run `bb program show <program>`, `bb rules show <program>`,
+   `bb halt show <program>` and read `programs/<program>/policy.md`;
+3. run `bb engagement resume` (or `bb engagement start <program>`) to recover
+   or open engagement state;
+4. verify scope with `bb scope check` before any active testing;
+5. work the current stage — forming hypotheses, running the smallest
+   controlled requests through `bb fetch` / `tools/http_request.py`, recording
+   candidates, validating them independently through the gate;
+6. capture evidence and keep `state/` current as it goes;
+7. stop at a report draft for human review — it never submits or discloses,
+   and it requests a manual approval (`bb approve grant`) for any action that
+   needs one.
+
 ## The safety rails
 
 **Scope engine** — default deny; deny-first ordering; unparseable targets are
@@ -280,6 +451,8 @@ rolling daily cap, and a wait ceiling above which requests are rejected
 rather than slept off. A configuration whose operational rate exceeds the
 hard maximum is rejected at load time. If a profile also states a
 `rate_budget` in prose, the loader refuses to start when the two disagree.
+
+**Approval gate** — some actions are inside scope and policy yet still need a human yes: ambiguous scope, destructive or availability-risk requests, significant user-data access, unclear credentials. They are refused until a matching approval is granted with `bb approve grant` (recorded in `state/approvals.json`, one-shot by default). Report submission and public disclosure have no automated path at all.
 
 **Halt switch** — sticky, persisted, audited.
 
@@ -303,7 +476,7 @@ Redirects are never followed by the transport. When a program opts into
 pytest
 ```
 
-284 tests, fully offline — `httpx.MockTransport` for HTTP, a fake clock for
+305 tests, fully offline (a loopback fixture for the integration path) — `httpx.MockTransport` for HTTP, a fake clock for
 the limiter, a loopback socket for the guard. They prove:
 
 - `UNKNOWN` targets are blocked (engine and client, transport never called)
@@ -318,6 +491,11 @@ the limiter, a loopback socket for the guard. They prove:
 - redaction scrubs tokens, cookies, keys and passwords; the validation gate
   refuses to mark a finding VALIDATED until every requirement holds; report
   drafts come only from validated findings and never invent missing fields
+- the approval gate blocks a gated request until a matching grant exists,
+  then consumes it; the `tools/` scripts import no networking library (only
+  `browser.py` may drive Playwright, and it gates first)
+- a local loopback fixture drives the whole nine-step workflow end to end,
+  and the bundled demo runs green — no external traffic in any test
 
 and for the NBA profile specifically (129 tests):
 

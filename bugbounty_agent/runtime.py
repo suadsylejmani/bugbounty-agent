@@ -14,6 +14,7 @@ import httpx
 from .core.audit import AuditLog
 from .core.config import AppConfig
 from .core.evidence import EvidenceStore
+from .core.approvals import ApprovalGate, ApprovalStore
 from .core.halt import SessionHalt
 from .core.netguard import install_network_guard
 from .core.policy import PolicyEngine, Resolver
@@ -35,6 +36,7 @@ class Session:
     audit: AuditLog
     evidence: EvidenceStore | None
     halt: SessionHalt
+    approvals: ApprovalStore
     http: ControlledHTTPClient
 
     @classmethod
@@ -65,6 +67,12 @@ class Session:
             else None
         )
         halt = SessionHalt(program.slug, directory=config.halts_dir)
+        approvals = ApprovalStore(config.approvals_path)
+        approval_gate = ApprovalGate(
+            program_slug=program.slug,
+            store=approvals,
+            sensitive_path_patterns=program.policy.sensitive_path_patterns,
+        )
         http = ControlledHTTPClient(
             program=program,
             scope_engine=scope,
@@ -73,6 +81,7 @@ class Session:
             audit=audit,
             evidence=evidence,
             halt=halt,
+            approval_gate=approval_gate,
             transport=transport,
             timeout=config.default_timeout_seconds,
             user_agent=config.user_agent,
@@ -100,6 +109,7 @@ class Session:
             audit=audit,
             evidence=evidence,
             halt=halt,
+            approvals=approvals,
             http=http,
         )
 

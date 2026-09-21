@@ -4,6 +4,12 @@ Nothing in this package opens a socket. The controlled HTTP client that does
 lives in :mod:`bugbounty_agent.tools.http_client`.
 """
 
+from .approvals import (
+    ApprovalCategory,
+    ApprovalGate,
+    ApprovalRequiredError,
+    ApprovalStore,
+)
 from .audit import AuditDecision, AuditEvent, AuditLog
 from .config import AppConfig
 from .errors import (
@@ -51,6 +57,10 @@ from .targets import TargetRef, parse_target
 
 __all__ = [
     "AppConfig",
+    "ApprovalStore",
+    "ApprovalRequiredError",
+    "ApprovalGate",
+    "ApprovalCategory",
     "render_report",
     "redact_text",
     "redact_json",

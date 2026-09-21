@@ -29,11 +29,14 @@ from .core.rules import Rule, RuleEnforcement
 from .core.scope import ScopeDecision, ScopeEngine
 from .runtime import Session
 from .statecli import (
+    approve_app,
     engagement_app,
     evidence_app,
     finding_app,
+    findings_app,
     hypothesis_app,
-    report_app,
+    hypotheses_app,
+    report_command,
 )
 from . import statecli
 
@@ -60,9 +63,13 @@ app.add_typer(halt_app, name="halt")
 app.add_typer(audit_app, name="audit")
 app.add_typer(engagement_app, name="engagement")
 app.add_typer(hypothesis_app, name="hypothesis")
+app.add_typer(hypotheses_app, name="hypotheses")
 app.add_typer(finding_app, name="finding")
+app.add_typer(findings_app, name="findings")
 app.add_typer(evidence_app, name="evidence")
-app.add_typer(report_app, name="report")
+app.add_typer(approve_app, name="approve")
+# `report` is a single command (`bb report <id>`), not a group.
+app.command("report")(report_command)
 
 _DECISION_STYLE: dict[ScopeDecision, str] = {
     ScopeDecision.IN_SCOPE: "bold green",
@@ -358,7 +365,7 @@ def program_show(
 
 @scope_app.command("check")
 def scope_check(
-    targets: Annotated[list[str], typer.Argument(help="Hosts or URLs to evaluate.")],
+    args: Annotated[list[str], typer.Argument(help="[PROGRAM] TARGET... — see below.")],
     program: Annotated[
         str | None,
         typer.Option("--program", "-p", help="Program slug (default: all, or default_program)."),
@@ -366,11 +373,24 @@ def scope_check(
 ) -> None:
     """Evaluate targets against program scope.
 
-    Exits 0 only when every target is IN_SCOPE. With no program selected,
-    targets are checked against all configured programs: a target passes if
-    some program lists it and none excludes it.
+    Two forms are accepted:
+
+    * ``bb scope check <program> <target>...`` — the first argument is treated
+      as the program when it is a known slug and at least one target follows.
+    * ``bb scope check <target>...`` (optionally ``-p <program>``) — targets
+      only; with no program selected they are checked against every
+      configured program.
+
+    Exits 0 only when every target is IN_SCOPE.
     """
     config = _config()
+    registry = _registry(config)
+
+    targets = list(args)
+    if program is None and len(args) >= 2 and args[0] in registry:
+        program = args[0]
+        targets = args[1:]
+
     selected = _selected_programs(config, program)
     if not selected:
         err_console.print("[bold red]no programs configured[/]")
@@ -423,6 +443,61 @@ def scope_check(
     console.print(table)
     if not all_allowed:
         raise typer.Exit(code=1)
+
+
+@scope_app.command("list")
+def scope_list(
+    program: Annotated[str, typer.Argument(help="Program slug.")],
+    limit: Annotated[int, typer.Option("--limit", help="Max rules to show per side.")] = 100,
+) -> None:
+    """List a program's in-scope and out-of-scope rules."""
+    prog = _program(_config(), program)
+    in_rules, out_rules = prog.rule_count
+    console.print(
+        f"[bold]{prog.slug}[/] — scope model [bold]{prog.scope_model.value}[/]; "
+        f"{in_rules} in scope, {out_rules} excluded. "
+        "Anything not listed is [yellow]UNKNOWN[/] and blocked."
+    )
+    table = Table(title="scope rules")
+    table.add_column("decision")
+    table.add_column("rule")
+    table.add_column("note", style="dim")
+    for rule in prog.scope.out_of_scope[:limit]:
+        table.add_row("[bold red]OUT_OF_SCOPE[/]", escape(rule.describe()), escape(rule.note or ""))
+    if out_rules > limit:
+        table.add_row("[dim]...[/]", f"[dim]{out_rules - limit} more excluded[/]", "")
+    for rule in prog.scope.in_scope[:limit]:
+        table.add_row("[bold green]IN_SCOPE[/]", escape(rule.describe()), escape(rule.note or ""))
+    if in_rules > limit:
+        table.add_row("[dim]...[/]", f"[dim]{in_rules - limit} more in scope[/]", "")
+    console.print(table)
+
+
+@scope_app.command("show")
+def scope_show(
+    program: Annotated[str, typer.Argument(help="Program slug.")],
+    asset: Annotated[str, typer.Argument(help="A host or URL to classify.")],
+) -> None:
+    """Show how one asset classifies, and which rule decides it."""
+    prog = _program(_config(), program)
+    evaluation = ScopeEngine(prog.scope).evaluate(asset)
+    style = _DECISION_STYLE[evaluation.decision]
+    console.print(
+        Panel(
+            f"asset:    {escape(asset)}\n"
+            f"host:     {escape(evaluation.host or '-')}\n"
+            f"decision: [{style}]{evaluation.decision.value}[/]\n"
+            f"rule:     {escape(evaluation.matched_rule or '-')}\n"
+            f"reason:   {escape(evaluation.reason)}\n\n"
+            + (
+                "[green]Active testing is permitted for this asset.[/]"
+                if evaluation.is_allowed
+                else "[yellow]Active testing is blocked. Only IN_SCOPE assets may be tested.[/]"
+            ),
+            title=f"{prog.slug}: scope",
+            border_style=style,
+        )
+    )
 
 
 # ------------------------------------------------------------------ rules

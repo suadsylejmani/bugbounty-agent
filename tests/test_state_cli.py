@@ -65,7 +65,7 @@ def test_full_flow_candidate_to_report(workspace: Path) -> None:
     assert blocked.exit_code == 1
 
     # A report cannot be drafted from a non-validated finding.
-    assert run(workspace, "report", "draft", "FINDING-001").exit_code == 1
+    assert run(workspace, "report", "FINDING-001").exit_code == 1
 
     # Attach evidence and fill the gate.
     req = workspace / "req.txt"
@@ -86,7 +86,7 @@ def test_full_flow_candidate_to_report(workspace: Path) -> None:
     validated = run(workspace, "finding", "state", "FINDING-001", "VALIDATED")
     assert validated.exit_code == 0
 
-    draft = run(workspace, "report", "draft", "FINDING-001")
+    draft = run(workspace, "report", "FINDING-001")
     assert draft.exit_code == 0
     assert (workspace / "reports" / "drafts" / "FINDING-001.md").is_file()
 

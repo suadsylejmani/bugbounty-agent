@@ -21,6 +21,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.audit import AuditDecision, AuditLog
+from ..core.approvals import ApprovalGate, ApprovalRequiredError
 from ..core.errors import (
     HttpTransportError,
     PolicyViolationError,
@@ -94,6 +95,7 @@ class ControlledHTTPClient:
         audit: AuditLog,
         evidence: EvidenceStore | None = None,
         halt: SessionHalt | None = None,
+        approval_gate: ApprovalGate | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = 20.0,
         user_agent: str = "bugbounty-agent/0.1.0",
@@ -106,6 +108,7 @@ class ControlledHTTPClient:
         self._audit = audit
         self._evidence = evidence
         self._halt = halt
+        self._approval_gate = approval_gate
         self._store_evidence = store_evidence and evidence is not None
         self._client = httpx.AsyncClient(
             transport=transport,
@@ -226,6 +229,47 @@ class ControlledHTTPClient:
                 reason=verdict.reason,
                 violations=verdict.violations,
             )
+
+        # ---- 2b. approval gate ----------------------------------------------
+        # Actions inside scope and policy that still need a human yes
+        # (sensitive data, destructive/availability risk, ambiguous scope)
+        # stop here until a matching approval has been granted.
+        if self._approval_gate is not None:
+            try:
+                granted = self._approval_gate.check(
+                    method=method,
+                    host=host,
+                    path=parse_target(target).path,
+                    scope_is_in_scope=evaluation.is_allowed,
+                    target=target,
+                )
+            except ApprovalRequiredError as exc:
+                self._audit.log(
+                    "http.blocked",
+                    actor,
+                    program=self._program.slug,
+                    action=method,
+                    target=target,
+                    host=host,
+                    decision=AuditDecision.BLOCKED_APPROVAL,
+                    reason=exc.reason,
+                    request_id=request_id,
+                    details={"stage": "approval", "note": note} | exc.details,
+                )
+                raise
+            if granted:
+                self._audit.log(
+                    "approval.consumed",
+                    actor,
+                    program=self._program.slug,
+                    action=method,
+                    target=target,
+                    host=host,
+                    decision=AuditDecision.INFO,
+                    reason="approval(s) satisfied and consumed",
+                    request_id=request_id,
+                    details={"categories": [c.value for c in granted], "note": note},
+                )
 
         # ---- 3. rate limit --------------------------------------------------
         try:

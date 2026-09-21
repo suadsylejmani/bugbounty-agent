@@ -22,6 +22,11 @@ dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
 ]
+# Optional: the scope-gated browser helper (tools/browser.py). After
+# installing, run `python -m playwright install chromium` once.
+browser = [
+    "playwright>=1.44",
+]
 
 [project.scripts]
 bb = "bugbounty_agent.cli:app"
