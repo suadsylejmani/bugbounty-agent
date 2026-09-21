@@ -41,6 +41,7 @@ class AppConfig(BaseModel):
     database_path: Path = Path("state/bugbounty.db")
     audit_jsonl_path: Path | None = Path("state/audit.jsonl")
 
+    default_program: str | None = None
     store_evidence: bool = True
     max_evidence_body_bytes: int = Field(default=1_048_576, ge=0)
     enforce_network_guard: bool = True
@@ -109,6 +110,11 @@ class AppConfig(BaseModel):
         except ValidationError as exc:
             raise ConfigError(f"invalid application configuration:\n{exc}") from exc
 
+    @property
+    def halts_dir(self) -> Path:
+        """Where sticky stop-testing records live."""
+        return self.state_dir / "halts"
+
     def ensure_directories(self) -> None:
         """Create the runtime directories if they do not exist."""
         for path in (
@@ -116,6 +122,7 @@ class AppConfig(BaseModel):
             self.state_dir,
             self.evidence_dir,
             self.reports_dir,
+            self.halts_dir,
             self.database_path.parent,
         ):
             path.mkdir(parents=True, exist_ok=True)

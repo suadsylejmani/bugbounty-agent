@@ -14,6 +14,7 @@ import httpx
 from .core.audit import AuditLog
 from .core.config import AppConfig
 from .core.evidence import EvidenceStore
+from .core.halt import SessionHalt
 from .core.netguard import install_network_guard
 from .core.policy import PolicyEngine, Resolver
 from .core.program import Program, ProgramRegistry
@@ -33,6 +34,7 @@ class Session:
     limiter: RateLimiter
     audit: AuditLog
     evidence: EvidenceStore | None
+    halt: SessionHalt
     http: ControlledHTTPClient
 
     @classmethod
@@ -62,6 +64,7 @@ class Session:
             if config.store_evidence
             else None
         )
+        halt = SessionHalt(program.slug, directory=config.halts_dir)
         http = ControlledHTTPClient(
             program=program,
             scope_engine=scope,
@@ -69,6 +72,7 @@ class Session:
             rate_limiter=limiter,
             audit=audit,
             evidence=evidence,
+            halt=halt,
             transport=transport,
             timeout=config.default_timeout_seconds,
             user_agent=config.user_agent,
@@ -84,6 +88,7 @@ class Session:
                 "in_scope_rules": len(program.scope.in_scope),
                 "out_of_scope_rules": len(program.scope.out_of_scope),
                 "network_guard": should_guard,
+                "halted": halt.tripped,
             },
         )
         return cls(
@@ -94,6 +99,7 @@ class Session:
             limiter=limiter,
             audit=audit,
             evidence=evidence,
+            halt=halt,
             http=http,
         )
 

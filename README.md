@@ -11,15 +11,15 @@ Every request goes through a single controlled client that runs the same
 pipeline each time:
 
 ```
-scope check -> policy check -> rate limit -> HTTP request -> audit logging
+halt check -> scope check -> policy check -> rate limit -> HTTP request -> audit logging
 ```
 
 If any gate refuses, no packet leaves the machine and the refusal is written
 to an append-only audit log.
 
-> **Status:** v0.1 — foundations only. There is deliberately no autonomous
-> security testing here: no scanners, no payloads, no exploitation. This
-> release is the harness those things would eventually have to run inside.
+> **Status:** v0.1 — foundations plus program profiles. There is deliberately
+> no autonomous security testing here: no scanners, no payloads, no
+> exploitation. This is the harness those things would have to run inside.
 
 ---
 
@@ -34,51 +34,119 @@ Three decisions, one of which permits traffic:
 | `UNKNOWN`      | no rule matched, or target unparseable | **blocked** |
 
 `UNKNOWN` is the default, and it is blocked exactly as hard as an explicit
-exclusion. Forgetting to declare a host means you cannot touch it — the safe
-failure mode.
+exclusion. Forgetting to declare an asset means you cannot touch it.
 
-Evaluation order is deny-first: an `out_of_scope` match wins over any
-`in_scope` match, so exclusions can be carved out of a wildcard.
+Evaluation is deny-first: an `out_of_scope` match beats any `in_scope` match.
 
-Rule types: `domain`, `wildcard`, `url`, `ip`, `cidr`, `regex`.
+### Rule types
 
-`*.example.com` matches sub-domains **only** — not the apex. List
-`example.com` separately if the program includes it.
+`hostname` (alias `domain`), `wildcard`, `url`, `ip`, `cidr`, `regex`.
+
+Host rules take optional **protocol, port and path** restrictions, and
+`defaults` applies them to every rule that does not state its own:
+
+```yaml
+defaults:
+  schemes: [https]
+  ports: [443]
+in_scope:
+  - www.example.com                    # string shorthand -> hostname
+  - "*.api.example.com"                # -> wildcard
+  - type: hostname
+    value: legacy.example.com
+    ports: [8443]                      # overrides the default
+    paths: ["/v2/"]                    # only under this prefix
+```
+
+A plain string is expanded by shape, so a 400-asset allowlist stays readable.
+`*.example.com` matches sub-domains only — never the apex.
+
+## Program profiles
+
+A program is one authorized engagement. Two on-disk shapes:
+
+**Single file** — `programs/<slug>.yaml`, fine for small programs.
+
+**Profile directory** — `programs/<slug>/`, which is what a platform export
+wants:
+
+```
+programs/nba/
+├── program.yaml       identity, authorization, non-HTTP assets
+├── scope.yaml         in-scope assets + shared protocol/port/path defaults
+├── exclusions.yaml    explicitly out-of-scope assets
+├── rules.yaml         rules of engagement, rate budget, request constraints
+├── policy.md          the human-readable policy
+└── scopes_*.csv       the platform export the scope was generated from
+```
+
+Both load into the same validated `Program`. **Program-specific policy never
+appears in framework code** — the engines know nothing about any particular
+program, and `tests/test_nba_profile.py` fails the build if a program's
+details leak into `bugbounty_agent/`.
+
+### The bundled NBA profile
+
+`programs/nba/` is transcribed from a HackerOne structured scope export
+(2026-09-21): 426 in-scope hosts, 29 explicit exclusions, 2 mobile app IDs
+recorded as untestable external assets. Closed scope, 2 req/s with a hard
+ceiling of 3, read-only, with stop-testing conditions. See
+[`programs/nba/policy.md`](programs/nba/policy.md).
+
+The export itself is archived in the profile directory, and a test fails if
+the YAML stops matching it — so the allowlist is reproducible and drift is
+caught rather than discovered.
+
+Before running it, set your HackerOne handle in `program.yaml`
+(`researcher_handle`) and `rules.yaml`
+(`request_constraints.required_headers.X-Bug-Bounty`). `bb program show nba`
+warns until you do.
+
+### Rules of engagement
+
+`rules.yaml` declares rules at three enforcement levels, and the distinction
+is the honest part:
+
+| Level       | Meaning                                                    |
+| ----------- | ---------------------------------------------------------- |
+| `automatic` | the harness blocks it mechanically; `enforced_by` names how |
+| `halt`      | reaching it trips the sticky stop-testing switch            |
+| `advisory`  | recorded and surfaced, but a human has to comply            |
+
+*No social engineering* is `advisory` because no HTTP client can enforce it.
+A test asserts that every `automatic` rule names a real mechanism, so a rule
+cannot claim enforcement it does not have.
 
 ## Layout
 
 ```
 .
-├── bugbounty.yaml            # app config (paths, guards, timeouts)
-├── pyproject.toml
+├── bugbounty.yaml            # app config (paths, guards, default program)
 ├── bugbounty_agent/
-│   ├── cli.py                # Typer + Rich CLI (`bba`)
+│   ├── cli.py                # Typer + Rich CLI (`bb`)
 │   ├── runtime.py            # Session: composition root
 │   ├── core/
 │   │   ├── config.py         # AppConfig
-│   │   ├── program.py        # Program models + YAML loader
-│   │   ├── scope.py          # ScopeEngine, ScopeDecision
-│   │   ├── policy.py         # PolicyEngine (method/scheme/port/path/IP)
-│   │   ├── ratelimit.py      # central token-bucket RateLimiter
+│   │   ├── program.py        # Program models + single-file/directory loader
+│   │   ├── scope.py          # ScopeEngine, ScopeDecision, rule types
+│   │   ├── policy.py         # PolicyEngine (method/scheme/port/path/IP/size)
+│   │   ├── ratelimit.py      # central limiter, operational + hard ceiling
+│   │   ├── rules.py          # RuleSet, RuleEnforcement, RateBudget
+│   │   ├── halt.py           # sticky stop-testing switch
 │   │   ├── audit.py          # append-only SQLite audit log
 │   │   ├── evidence.py       # request/response evidence store
 │   │   ├── netguard.py       # process-wide socket guard
 │   │   ├── targets.py        # target parsing/normalization
 │   │   └── errors.py
-│   ├── tools/
-│   │   ├── http_client.py    # ControlledHTTPClient — the only egress point
-│   │   └── registry.py
+│   ├── tools/http_client.py  # ControlledHTTPClient — the only egress point
 │   ├── agents/               # base agent + reference ProbeAgent
 │   └── workflows/            # sequential agent composition
-├── programs/                 # one YAML per authorized engagement
-├── state/                    # SQLite DB + audit JSONL (gitignored)
+├── programs/                 # one file or one directory per engagement
+├── state/                    # SQLite DB, audit JSONL, halts (gitignored)
 ├── evidence/                 # stored request/response pairs (gitignored)
 ├── reports/                  # report output (gitignored)
 └── tests/
 ```
-
-Code lives under the importable `bugbounty_agent` package; `programs/`,
-`state/`, `evidence/` and `reports/` are data directories at the repo root.
 
 ## Install
 
@@ -92,37 +160,53 @@ pip install -e ".[dev]"
 ## Use
 
 ```bash
-bba init                                             # create dirs + audit DB
-bba programs list
-bba programs show example
-bba scope check example https://api.example.com/v1/  # exit 0 only if IN_SCOPE
-bba fetch example https://api.example.com/v1/status  # one controlled request
-bba audit tail -n 20
-bba audit stats
+bb init                               # create dirs + audit DB
+bb programs list                      # every configured program
+bb program show nba                   # scope, constraints, rate budget
+bb program show nba --assets          # ... and list the scope rules
+bb scope check www.nba.com            # exit 0 only if IN_SCOPE
+bb rules show nba                     # rules and how each is enforced
+bb rules show nba -r no-brute-force   # one rule in full
+bb rules policy nba                   # render policy.md
+bb halt show nba                      # is testing stopped?
+bb fetch nba https://www.nba.com/     # one controlled request
+bb audit tail -n 20
 ```
 
-`scope check` exits `0` only when every target is `IN_SCOPE`, so it composes
-with shell conditionals.
+`bba` still works as an alias for `bb`.
 
-### Adding a program
+`bb scope check` takes targets, not a slug. With `-p/--program` it checks
+that program; otherwise it uses `default_program` from `bugbounty.yaml`, and
+failing that checks every program — a target passes only if some program
+lists it and none excludes it. Exit code is 0 only when every target is
+`IN_SCOPE`, so it composes with shell conditionals.
 
-Copy `programs/example.yaml`, name it `<slug>.yaml`, and transcribe the
-program's published policy — scope rules, allowed methods, and a rate budget
-you are confident is under the program's stated ceiling. Set
-`status: paused` to freeze a program without deleting it.
+### Stopping
 
-### Using it from code
+Reaching sensitive data, a compromised account, or command execution means
+stop and report. That is a mechanical control, not a note:
+
+```bash
+bb halt trip nba --condition sensitive_data --detail "PII in an API response"
+```
+
+Every later request is refused with `SessionHaltedError`. The halt is written
+to `state/halts/nba.json` and reloaded on the next run, so a restart cannot
+quietly resume testing. Clearing it is explicit and audited:
+
+```bash
+bb halt clear nba --reason "reported as H1 #12345"
+```
+
+### From code
 
 ```python
 import asyncio
 from bugbounty_agent import AppConfig, Session
 
 async def main() -> None:
-    config = AppConfig.load()
-    async with Session.for_slug("example", config=config) as session:
-        result = await session.http.get(
-            "https://api.example.com/v1/status", actor="my-agent"
-        )
+    async with Session.for_slug("nba", config=AppConfig.load()) as session:
+        result = await session.http.get("https://www.nba.com/", actor="my-agent")
         print(result.status_code, result.size)
 
 asyncio.run(main())
@@ -130,38 +214,38 @@ asyncio.run(main())
 
 ## The safety rails
 
-**Scope engine** (`core/scope.py`) — default deny; deny-first ordering;
-unparseable targets are `UNKNOWN`; wildcards never cover the apex.
+**Scope engine** — default deny; deny-first ordering; unparseable targets are
+`UNKNOWN`; wildcards never cover the apex; protocol/port/path restrictions.
 
-**Policy engine** (`core/policy.py`) — method, scheme, port, path pattern,
-query parameter, body size, program status. Defaults are read-only
-(`GET`/`HEAD`/`OPTIONS`, `https`, empty body). Private and reserved address
-ranges are refused even if scope lists them; with `resolve_dns: true` a public
-name that resolves internally is refused too. All violations are collected,
-not just the first.
+**Policy engine** — method, scheme, port, path pattern, query parameter,
+request body size, response size, program status. Defaults are read-only.
+Private and reserved address ranges are refused even if scope lists them;
+with `resolve_dns: true` a public name that resolves internally is refused.
+All violations are collected, not just the first.
 
-**Rate limiter** (`core/ratelimit.py`) — one central limiter per session, so
-adding agents cannot multiply the traffic a program sees. Global and per-host
-token buckets, optional minimum spacing, a rolling daily cap, and a ceiling
-above which the request is rejected rather than slept off. The lock is held
-across the wait, so concurrent agents queue instead of racing.
+**Rate limiter** — one central limiter per session, so adding agents cannot
+multiply the traffic a program sees. Global and per-host token buckets, an
+independent **hard ceiling** bucket, a concurrency cap, minimum spacing, a
+rolling daily cap, and a wait ceiling above which requests are rejected
+rather than slept off. A configuration whose operational rate exceeds the
+hard maximum is rejected at load time. If a profile also states a
+`rate_budget` in prose, the loader refuses to start when the two disagree.
 
-**Audit log** (`core/audit.py`) — every decision, allowed or blocked, lands in
-SQLite before anything else. `UPDATE` and `DELETE` are blocked by triggers, so
-the log cannot be rewritten from inside the app. Mirrored to JSONL.
+**Halt switch** — sticky, persisted, audited.
 
-**Network guard** (`core/netguard.py`) — patches `socket.connect`,
-`connect_ex` and `create_connection` to raise unless the caller is inside the
-controlled client's sanctioned context. Enabled via
-`enforce_network_guard: true`.
+**Audit log** — every decision, allowed or blocked, lands in SQLite first.
+`UPDATE` and `DELETE` are blocked by triggers. Mirrored to JSONL.
 
-**Structural check** (`tests/test_no_direct_network.py`) — parses the source
-tree and fails if anything under `agents/` or `workflows/` imports a
-networking library, and pins the exact set of modules allowed to import one.
+**Network guard** — patches `socket.connect`, `connect_ex` and
+`create_connection` to raise unless the caller is inside the controlled
+client's sanctioned context.
+
+**Structural checks** — one test fails if anything under `agents/` or
+`workflows/` imports a networking library; another fails if program-specific
+policy appears in framework code.
 
 Redirects are never followed by the transport. When a program opts into
-`follow_redirects`, each hop re-enters the pipeline from the top, so a
-redirect cannot walk the client out of scope.
+`follow_redirects`, each hop re-enters the pipeline from the top.
 
 ## Tests
 
@@ -169,17 +253,33 @@ redirect cannot walk the client out of scope.
 pytest
 ```
 
-The suite runs fully offline — `httpx.MockTransport` for HTTP, a fake clock
-for the limiter, a loopback socket for the guard. It proves:
+234 tests, fully offline — `httpx.MockTransport` for HTTP, a fake clock for
+the limiter, a loopback socket for the guard. They prove:
 
 - `UNKNOWN` targets are blocked (engine and client, transport never called)
 - `OUT_OF_SCOPE` targets are blocked, and beat overlapping in-scope rules
 - `IN_SCOPE` targets are allowed and audited
-- rate limits are respected — pacing, burst, per-host isolation, daily cap,
-  rejection above the ceiling, and under concurrency
+- rate limits are respected — pacing, burst, per-host isolation, the hard
+  ceiling binding independently of burst, daily cap, rejection above the wait
+  ceiling, and under concurrency
 - blocked requests do not consume the rate budget
 - the audit log is append-only
 - agents cannot import or reach the network directly
+
+and for the NBA profile specifically (129 tests):
+
+- all 426 declared assets resolve `IN_SCOPE`, all 29 exclusions
+  `OUT_OF_SCOPE` — checked exhaustively, not sampled
+- unlisted NBA-shaped hosts stay `UNKNOWN`, including confusion attempts like
+  `nba.com.attacker.test`
+- the scope files still match the archived source export, exactly
+- write methods and request bodies are refused, so credentials and forms
+  cannot be submitted at all
+- authentication, contact-form and bulk-export paths are blocked, with a
+  pattern sweep that catches plural forms and checks ordinary content paths
+  are not over-blocked
+- every `automatic` rule names a real enforcement mechanism
+- each halt condition stops testing, and a halt survives a restart
 
 ## Deliberately not here
 
@@ -190,6 +290,5 @@ gates.
 ## Authorization
 
 Only ever point this at programs you are authorized to test, and stay inside
-the published policy — scope, rate limits, excluded paths, and testing
-windows. The `notes` field in a program file is the place to record when you
-read the policy and what it permits.
+the published policy. Scope in a profile is a snapshot: programs change
+theirs without notice, so re-export and re-diff before each session.

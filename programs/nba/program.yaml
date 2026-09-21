@@ -1,0 +1,50 @@
+# NBA -- program manifest.
+#
+# Identity, authorization and non-HTTP assets. Scope lives in scope.yaml and
+# exclusions.yaml; rules of engagement live in rules.yaml; the human-readable
+# policy is policy.md.
+
+slug: nba
+name: NBA
+platform: hackerone
+handle: nba
+status: active
+
+# Closed scope: the allowlist in scope.yaml is exhaustive. Anything absent is
+# UNKNOWN and blocked. The loader rejects any other value -- an open scope
+# model would contradict the default-deny the framework is built on.
+scope_model: closed
+
+# TODO: set this to your HackerOne handle before running anything, and make
+# the same change to required_headers.X-Bug-Bounty in rules.yaml so traffic
+# is attributable to you.
+researcher_handle: null
+
+policy_url: https://hackerone.com/nba
+contact: https://hackerone.com/nba
+
+scope_source: >
+  HackerOne structured scope export, archived in this directory as
+  scopes_for_nba-public_at_2026-09-21_20_55_38_UTC.csv, exported
+  2026-09-21T20:55:38Z. 457 rows: 426 URL assets eligible for submission
+  (scope.yaml), 29 URL assets marked ineligible (exclusions.yaml), and 2
+  mobile application IDs recorded below as external assets.
+
+notes: >
+  Public program. Scope transcribed from the platform export rather than
+  inferred, and re-exporting is the only supported way to widen it. Re-check
+  the published policy before each session: this file is a snapshot taken on
+  2026-09-21 and programs change their scope without notice.
+
+# In-scope assets this harness cannot evaluate. Recorded so the profile stays
+# faithful to the export, and deliberately NOT turned into scope rules -- the
+# scope engine speaks HTTP, and a mobile app ID is not an HTTP target.
+external_assets:
+  - type: GOOGLE_PLAY_APP_ID
+    identifier: com.nbaimd.gametime.nba2011
+    eligible: true
+    note: NBA app, Google Play. Out of reach of this framework; test by hand.
+  - type: APPLE_STORE_APP_ID
+    identifier: com.nbaimd.gametime.universal
+    eligible: true
+    note: NBA app, Apple App Store. Out of reach of this framework.

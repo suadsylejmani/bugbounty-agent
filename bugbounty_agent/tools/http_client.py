@@ -28,6 +28,7 @@ from ..core.errors import (
     ScopeViolationError,
 )
 from ..core.evidence import EvidenceRecord, EvidenceStore
+from ..core.halt import SessionHalt, SessionHaltedError
 from ..core.netguard import sanctioned_network
 from ..core.policy import PolicyEngine, RequestSpec
 from ..core.program import Program
@@ -92,6 +93,7 @@ class ControlledHTTPClient:
         rate_limiter: RateLimiter,
         audit: AuditLog,
         evidence: EvidenceStore | None = None,
+        halt: SessionHalt | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = 20.0,
         user_agent: str = "bugbounty-agent/0.1.0",
@@ -103,6 +105,7 @@ class ControlledHTTPClient:
         self._limiter = rate_limiter
         self._audit = audit
         self._evidence = evidence
+        self._halt = halt
         self._store_evidence = store_evidence and evidence is not None
         self._client = httpx.AsyncClient(
             transport=transport,
@@ -120,6 +123,10 @@ class ControlledHTTPClient:
     @property
     def rate_limiter(self) -> RateLimiter:
         return self._limiter
+
+    @property
+    def halt(self) -> SessionHalt | None:
+        return self._halt
 
     async def request(
         self,
@@ -140,6 +147,26 @@ class ControlledHTTPClient:
         target = str(url)
         body = content or b""
         merged_headers = dict(headers or {}) | dict(self._policy.config.required_headers)
+
+        # ---- 0. halt check --------------------------------------------------
+        # Sticky: once testing has stopped it stays stopped, across restarts,
+        # until someone clears it on purpose.
+        if self._halt is not None and self._halt.tripped:
+            try:
+                self._halt.check(target)
+            except SessionHaltedError as exc:
+                self._audit.log(
+                    "http.blocked",
+                    actor,
+                    program=self._program.slug,
+                    action=method,
+                    target=target,
+                    decision=AuditDecision.BLOCKED_HALTED,
+                    reason=exc.reason,
+                    request_id=request_id,
+                    details={"stage": "halt", "note": note} | exc.details,
+                )
+                raise
 
         # ---- 1. scope check -------------------------------------------------
         evaluation = self._scope.evaluate(target)
@@ -221,14 +248,15 @@ class ControlledHTTPClient:
         # ---- 4. HTTP request ------------------------------------------------
         started = time.perf_counter()
         try:
-            with sanctioned_network():
-                response = await self._client.request(
-                    method,
-                    target,
-                    headers=merged_headers,
-                    params=dict(params) if params else None,
-                    content=body or None,
-                )
+            async with self._limiter.concurrency:
+                with sanctioned_network():
+                    response = await self._client.request(
+                        method,
+                        target,
+                        headers=merged_headers,
+                        params=dict(params) if params else None,
+                        content=body or None,
+                    )
         except httpx.HTTPError as exc:
             elapsed_ms = (time.perf_counter() - started) * 1000
             self._audit.log(
@@ -250,6 +278,25 @@ class ControlledHTTPClient:
         elapsed_ms = (time.perf_counter() - started) * 1000
 
         # ---- 5. audit logging (+ evidence) ----------------------------------
+        ceiling = self._policy.config.max_response_bytes
+        oversized = ceiling is not None and len(response.content) > ceiling
+        if oversized:
+            self._audit.log(
+                "policy.data_minimization",
+                actor,
+                program=self._program.slug,
+                action=method,
+                target=target,
+                host=host,
+                decision=AuditDecision.INFO,
+                reason=(
+                    f"response of {len(response.content)} bytes exceeds "
+                    f"max_response_bytes={ceiling}"
+                ),
+                request_id=request_id,
+                details={"stage": "response", "max_response_bytes": ceiling},
+            )
+
         evidence_ref = self._save_evidence(
             request_id=request_id,
             actor=actor,
@@ -277,6 +324,7 @@ class ControlledHTTPClient:
                 "stage": "response",
                 "matched_rule": evaluation.matched_rule,
                 "response_bytes": len(response.content),
+                "oversized_response": oversized,
                 "note": note,
             },
         )

@@ -50,6 +50,7 @@ class PolicyConfig(BaseModel):
     block_private_networks: bool = True
     resolve_dns: bool = False
     max_request_body_bytes: int = Field(default=0, ge=0)
+    max_response_bytes: int | None = Field(default=None, ge=0)
     required_headers: dict[str, str] = Field(default_factory=dict)
     follow_redirects: bool = False
 

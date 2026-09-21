@@ -59,15 +59,36 @@ def test_programs_list_and_show(workspace: Path) -> None:
 
 
 def test_scope_check_exit_codes(workspace: Path) -> None:
-    assert run(workspace, "scope", "check", "testco", "https://a.example.com/").exit_code == 0
+    def check(*targets: str) -> int:
+        return run(workspace, "scope", "check", "-p", "testco", *targets).exit_code
+
+    assert check("https://a.example.com/") == 0
     # Out of scope and unknown both fail the check.
-    assert run(workspace, "scope", "check", "testco", "https://status.example.com/").exit_code == 1
-    assert run(workspace, "scope", "check", "testco", "https://unlisted.test/").exit_code == 1
+    assert check("https://status.example.com/") == 1
+    assert check("https://unlisted.test/") == 1
     # Mixed batch fails if any single target is not IN_SCOPE.
-    mixed = run(
-        workspace, "scope", "check", "testco", "https://a.example.com/", "https://unlisted.test/"
+    assert check("https://a.example.com/", "https://unlisted.test/") == 1
+
+
+def test_scope_check_without_a_program_uses_every_program(workspace: Path) -> None:
+    """`bb scope check <target>` needs no slug: it asks every program."""
+    assert run(workspace, "scope", "check", "https://a.example.com/").exit_code == 0
+    assert run(workspace, "scope", "check", "https://status.example.com/").exit_code == 1
+    assert run(workspace, "scope", "check", "https://unlisted.test/").exit_code == 1
+
+
+def test_scope_check_honours_default_program(workspace: Path) -> None:
+    (workspace / "bugbounty.yaml").write_text(
+        "enforce_network_guard: false\ndefault_program: testco\n", encoding="utf-8"
     )
-    assert mixed.exit_code == 1
+    result = run(workspace, "scope", "check", "https://a.example.com/")
+    assert result.exit_code == 0
+    assert "testco" in result.stdout
+
+
+def test_program_show_singular_and_plural_both_work(workspace: Path) -> None:
+    assert run(workspace, "program", "show", "testco").exit_code == 0
+    assert run(workspace, "programs", "show", "testco").exit_code == 0
 
 
 def test_unknown_program_exits_with_a_config_error(workspace: Path) -> None:

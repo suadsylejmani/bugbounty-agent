@@ -1,0 +1,264 @@
+# NBA -- rules of engagement.
+#
+# Three enforcement levels, and the difference between them is the honest
+# part of this file:
+#
+#   automatic  the harness blocks it mechanically; `enforced_by` names how
+#   halt       reaching it trips the sticky stop-testing switch
+#   advisory   recorded and surfaced, but a human has to comply -- an HTTP
+#              client cannot stop someone phoning a help desk
+#
+# `rate_budget` restates the pace in human terms. The loader refuses to start
+# if it disagrees with `rate_limit`, so the documented rate and the enforced
+# rate cannot drift apart.
+
+summary: >
+  Read-only reconnaissance against an explicit allowlist, at 2 requests per
+  second with a hard ceiling of 3, stopping immediately on sensitive data, a
+  compromised account, or command execution.
+
+rate_budget:
+  operational_requests_per_second: 2.0
+  hard_max_requests_per_second: 3.0
+
+rate_limit:
+  # Operational pace.
+  requests_per_second: 2.0
+  burst: 2
+  # Absolute ceiling. A second token bucket that the operational rate can
+  # never be raised past: the loader rejects requests_per_second above it.
+  hard_max_requests_per_second: 3.0
+  # No single host absorbs the whole budget.
+  per_host_requests_per_second: 1.0
+  per_host_burst: 1
+  # At most two requests in flight -- pace and parallelism are separate knobs
+  # and "not aggressive" needs both.
+  max_concurrent_requests: 2
+  # ~42 minutes of continuous traffic. A session that needs more than this
+  # is a scan, and scans are not in evidence.
+  max_requests_per_day: 5000
+  max_wait_seconds: 30.0
+
+request_constraints:
+  # Read-only. With no write methods and a zero-byte body, a credential or a
+  # contact form cannot be submitted at all -- which is what actually stops
+  # brute force, password spraying and form scanning.
+  allowed_methods: [GET, HEAD, OPTIONS]
+  max_request_body_bytes: 0
+
+  allowed_schemes: [https]
+  allowed_ports: [443]
+  block_private_networks: true
+  resolve_dns: false
+
+  # Never followed by the transport. When enabled, every hop is re-checked
+  # against scope, so a redirect cannot walk out of the allowlist.
+  follow_redirects: false
+
+  # Data minimization: cap what a single response can pull down.
+  max_response_bytes: 2097152
+
+  blocked_path_patterns:
+    # --- authentication: brute force and password spraying ---
+    - "(?i)/(login|signin|sign-in|log-in|logon)s?(/|$|\\?)"
+    - "(?i)/(auth|oauth|oauth2|sso|saml|session|token)(/|$|\\?)"
+    - "(?i)/(password|passwd|credential)s?(/|$|\\?)"
+    - "(?i)/(reset|forgot|change)[-_]?password"
+    - "(?i)/(mfa|2fa|otp|verify[-_]?code|challenge)(/|$|\\?)"
+    - "(?i)/(register|signup|sign-up|create[-_]?account)(/|$|\\?)"
+    # --- contact-form scanning ---
+    - "(?i)/(contact|contact-us|contactus|feedback|support)s?(/|$|\\?)"
+    - "(?i)/(enquir(y|ies)|inquir(y|ies)|help-?desk|ticket)(/|$|\\?)"
+    - "(?i)/(subscribe|unsubscribe|newsletter|mailing-?list)(/|$|\\?)"
+    # --- data minimization: no bulk retrieval ---
+    - "(?i)/(export|dump|backup|bulk|batch-?download)s?(/|$|\\?)"
+    # --- destructive or state-changing ---
+    - "(?i)/(logout|signout|sign-out)(/|$|\\?)"
+    - "(?i)/(delete|remove|purge|destroy|deactivate)(/|$|\\?)"
+
+  required_headers:
+    # TODO: replace with your HackerOne handle so traffic is attributable.
+    X-Bug-Bounty: "REPLACE-WITH-YOUR-H1-HANDLE"
+
+# Reaching any of these stops the session. The halt is written to
+# state/halts/nba.json and survives a restart: resuming is an explicit,
+# audited act, not the default.
+halt_conditions:
+  - sensitive_data
+  - compromised_account
+  - command_execution
+
+rules:
+  - id: closed-scope
+    title: Closed scope
+    category: scope
+    enforcement: automatic
+    description: >
+      The allowlist in scope.yaml is exhaustive. Any asset not entered there
+      resolves to UNKNOWN and is refused before a socket opens. Widening scope
+      means editing scope.yaml from the published policy, not passing a flag.
+    enforced_by:
+      - scope_engine.default_deny
+      - program.scope_model=closed
+
+  - id: no-testing-outside-scope
+    title: No testing outside explicit scope
+    category: scope
+    enforcement: automatic
+    description: >
+      The operational statement of closed-scope. Every request re-enters the
+      scope gate, including each hop of a redirect, so nothing drifts out of
+      the allowlist mid-session. Assets the program named as ineligible are
+      listed in exclusions.yaml and are evaluated first.
+    enforced_by:
+      - scope_engine.default_deny
+      - scope_engine.deny_first_ordering
+      - http_client.redirect_recheck
+
+  - id: rate-operational
+    title: Operational rate of 2 requests/second
+    category: rate
+    enforcement: automatic
+    description: >
+      Sustained pace for normal work, burst 2, and no more than 1 request per
+      second to any single host.
+    enforced_by:
+      - rate_limiter.requests_per_second=2.0
+      - rate_limiter.per_host_requests_per_second=1.0
+
+  - id: rate-hard-max
+    title: Hard maximum of 3 requests/second
+    category: rate
+    enforcement: automatic
+    description: >
+      An absolute ceiling held by a second token bucket, independent of the
+      operational rate. Configuration that would exceed it is rejected at
+      load time rather than clamped at run time.
+    enforced_by:
+      - rate_limiter.hard_max_requests_per_second=3.0
+      - program.rate_budget_consistency_check
+
+  - id: no-dos
+    title: No denial of service
+    category: availability
+    enforcement: automatic
+    description: >
+      No volumetric, resource-exhaustion or application-layer DoS of any
+      kind. The rate ceiling, the concurrency cap and read-only methods leave
+      no mechanism to generate the load one would require.
+    enforced_by:
+      - rate_limiter.hard_max_requests_per_second=3.0
+      - rate_limiter.max_concurrent_requests=2
+      - request_constraints.allowed_methods
+
+  - id: no-aggressive-scanning
+    title: No aggressive or automated scanning
+    category: availability
+    enforcement: automatic
+    description: >
+      No directory brute-forcing, content discovery sweeps or automated
+      vulnerability scanners. Pace, parallelism and a daily cap together make
+      scanning behaviour impossible to reach.
+    enforced_by:
+      - rate_limiter.requests_per_second=2.0
+      - rate_limiter.max_concurrent_requests=2
+      - rate_limiter.max_requests_per_day=5000
+
+  - id: no-brute-force
+    title: No brute force
+    category: authentication
+    enforcement: automatic
+    description: >
+      No credential guessing against any authentication surface. Structurally
+      unreachable: write methods are refused and the request body is capped at
+      zero bytes, so no credential can be submitted, and authentication paths
+      are blocked outright as a second layer.
+    enforced_by:
+      - request_constraints.allowed_methods
+      - request_constraints.max_request_body_bytes=0
+      - request_constraints.blocked_path_patterns.authentication
+
+  - id: no-password-spraying
+    title: No password spraying
+    category: authentication
+    enforcement: automatic
+    description: >
+      No single-password attempts across many accounts. Blocked by the same
+      mechanism as brute force: a login form cannot be submitted at all.
+    enforced_by:
+      - request_constraints.allowed_methods
+      - request_constraints.max_request_body_bytes=0
+      - request_constraints.blocked_path_patterns.authentication
+
+  - id: no-contact-form-scanning
+    title: No contact-form or support-channel scanning
+    category: conduct
+    enforcement: automatic
+    description: >
+      Contact, feedback, support, ticketing and newsletter endpoints are not
+      test surfaces; submitting to them reaches a human. Those paths are
+      blocked and no form can be submitted regardless.
+    enforced_by:
+      - request_constraints.blocked_path_patterns.contact
+      - request_constraints.allowed_methods
+
+  - id: no-social-engineering
+    title: No social engineering
+    category: conduct
+    enforcement: advisory
+    description: >
+      No phishing, pretexting or any approach to NBA staff, contractors or
+      users. This one is genuinely not enforceable by an HTTP client -- it
+      constrains the researcher, not the harness. It is recorded here so it
+      appears in `bb rules show nba` next to the rules that are enforced, and
+      so nobody mistakes mechanical silence for permission.
+    enforced_by: []
+
+  - id: minimize-data-access
+    title: Minimize data access
+    category: data
+    enforcement: automatic
+    description: >
+      Access the least data needed to demonstrate an issue, and stop there.
+      Mechanically: read-only methods, a 2 MiB response ceiling, bulk export
+      paths blocked, and a daily request cap. Those set a floor -- deciding
+      when you have seen enough to prove the bug is still a judgment call, and
+      the floor is not a substitute for making it.
+    enforced_by:
+      - request_constraints.allowed_methods
+      - request_constraints.max_response_bytes=2097152
+      - request_constraints.blocked_path_patterns.bulk_export
+      - rate_limiter.max_requests_per_day=5000
+
+  - id: halt-on-sensitive-data
+    title: Stop on reaching sensitive data
+    category: halt
+    enforcement: halt
+    description: >
+      On encountering personal data, credentials, payment data or anything
+      else clearly not yours: stop, do not enumerate further, preserve the
+      minimum evidence, and report. Trips the sticky halt switch, which
+      refuses every later request until explicitly cleared.
+    enforced_by:
+      - session_halt.sensitive_data
+
+  - id: halt-on-compromised-account
+    title: Stop on gaining access to an account
+    category: halt
+    enforcement: halt
+    description: >
+      On obtaining access to any account that is not your own test account:
+      stop immediately, do not act as that user, and report.
+    enforced_by:
+      - session_halt.compromised_account
+
+  - id: halt-on-command-execution
+    title: Stop on arbitrary command execution
+    category: halt
+    enforcement: halt
+    description: >
+      On reaching arbitrary command or code execution: stop. Do not pivot, do
+      not read the filesystem, do not persist. Capture the minimum proof and
+      report.
+    enforced_by:
+      - session_halt.command_execution

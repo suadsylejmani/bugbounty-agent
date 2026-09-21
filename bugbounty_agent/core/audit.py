@@ -67,6 +67,7 @@ class AuditDecision(StrEnum):
     BLOCKED_UNKNOWN = "blocked_unknown"
     BLOCKED_POLICY = "blocked_policy"
     BLOCKED_RATE_LIMIT = "blocked_rate_limit"
+    BLOCKED_HALTED = "blocked_halted"
     ERROR = "error"
     INFO = "info"
 

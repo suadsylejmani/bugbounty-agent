@@ -24,7 +24,8 @@ dev = [
 ]
 
 [project.scripts]
-bba = "bugbounty_agent.cli:app"
+bb = "bugbounty_agent.cli:app"
+bba = "bugbounty_agent.cli:app"   # original name, kept as an alias
 
 [tool.hatch.build.targets.wheel]
 packages = ["bugbounty_agent"]

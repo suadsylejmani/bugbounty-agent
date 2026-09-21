@@ -17,7 +17,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .errors import RateLimitExceededError
 
@@ -34,11 +34,31 @@ class RateLimitConfig(BaseModel):
 
     requests_per_second: float = Field(default=1.0, gt=0)
     burst: int = Field(default=1, ge=1)
+    hard_max_requests_per_second: float | None = Field(default=None, gt=0)
+    max_concurrent_requests: int = Field(default=1, ge=1)
     per_host_requests_per_second: float | None = Field(default=None, gt=0)
     per_host_burst: int | None = Field(default=None, ge=1)
     min_interval_seconds: float = Field(default=0.0, ge=0)
     max_requests_per_day: int | None = Field(default=None, ge=1)
     max_wait_seconds: float = Field(default=30.0, ge=0)
+
+    @model_validator(mode="after")
+    def _ceiling_is_above_the_operational_rate(self) -> "RateLimitConfig":
+        ceiling = self.hard_max_requests_per_second
+        if ceiling is None:
+            return self
+        if self.requests_per_second > ceiling:
+            raise ValueError(
+                f"requests_per_second ({self.requests_per_second}) exceeds "
+                f"hard_max_requests_per_second ({ceiling})"
+            )
+        per_host = self.per_host_requests_per_second
+        if per_host is not None and per_host > ceiling:
+            raise ValueError(
+                f"per_host_requests_per_second ({per_host}) exceeds "
+                f"hard_max_requests_per_second ({ceiling})"
+            )
+        return self
 
 
 @dataclass
@@ -92,6 +112,7 @@ class RateLimiter:
         sleep: Sleeper | None = None,
     ) -> None:
         self._config = config
+        self._concurrency = asyncio.Semaphore(config.max_concurrent_requests)
         self._clock = clock
         self._sleep: Sleeper = sleep or asyncio.sleep
         self._lock = asyncio.Lock()
@@ -102,6 +123,13 @@ class RateLimiter:
             tokens=float(config.burst),
             updated_at=now,
         )
+        self._hard: _TokenBucket | None = None
+        if config.hard_max_requests_per_second is not None:
+            ceiling = config.hard_max_requests_per_second
+            capacity = float(max(1, math.ceil(ceiling)))
+            self._hard = _TokenBucket(
+                capacity=capacity, rate=ceiling, tokens=capacity, updated_at=now
+            )
         self._hosts: dict[str, _TokenBucket] = {}
         self._last_release: float | None = None
         self._day_started_at = now
@@ -111,6 +139,11 @@ class RateLimiter:
     @property
     def config(self) -> RateLimitConfig:
         return self._config
+
+    @property
+    def concurrency(self) -> asyncio.Semaphore:
+        """Caps requests in flight at once -- the other half of "not aggressive"."""
+        return self._concurrency
 
     def _host_bucket(self, host: str, now: float) -> _TokenBucket | None:
         rate = self._config.per_host_requests_per_second
@@ -155,6 +188,8 @@ class RateLimiter:
                 )
 
             waits = [self._global.time_until(1.0, now)]
+            if self._hard is not None:
+                waits.append(self._hard.time_until(1.0, now))
             host_bucket = self._host_bucket(host, now)
             if host_bucket is not None:
                 waits.append(host_bucket.time_until(1.0, now))
@@ -178,6 +213,8 @@ class RateLimiter:
 
             release_at = self._clock()
             self._global.consume(1.0, release_at)
+            if self._hard is not None:
+                self._hard.consume(1.0, release_at)
             if host_bucket is not None:
                 host_bucket.consume(1.0, release_at)
             self._last_release = release_at

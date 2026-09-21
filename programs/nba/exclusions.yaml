@@ -1,0 +1,48 @@
+# NBA -- explicitly out-of-scope assets.
+#
+# From the same export (scopes_for_nba-public_at_2026-09-21_20_55_38_UTC.csv): 29 assets
+# carrying eligible_for_submission = false.
+#
+# These are evaluated FIRST and beat any in-scope rule, so an exclusion
+# here cannot be overridden by a wildcard added to scope.yaml later.
+#
+# Being listed here is not the only way to be blocked: anything absent
+# from scope.yaml is UNKNOWN and blocked too. These are recorded
+# separately because the program named them, which makes a request to
+# one a clearer signal of operator error than an unrecognized host.
+
+out_of_scope:
+  # --- nba.com (27) ---
+  - "2kleague-dev.nba.com"
+  - "2kleague-qa.nba.com"
+  - "2kleague.nba.com"
+  - "ak-static.cms-dev.nba.com"
+  - "ak-static.cms-qa.nba.com"
+  - "ak-static.cms.nba.com"
+  - "arcade.nba.com"
+  - "brand.nba.com"
+  - "cms-dev.nba.com"
+  - "cms-int.nba.com"
+  - "cms-qa.nba.com"
+  - "cms.nba.com"
+  - "coalition.nba.com"
+  - "dev.stats.2kleague.nba.com"
+  - "events.bal.nba.com"
+  - "games.nbaacademy.nba.com"
+  - "jr.nba.com"
+  - "login-sandbox.nba.com"
+  - "mediacentral.nba.com"
+  - "mindhealth.nba.com"
+  - "nbafoundation-dev.nba.com"
+  - "nbafoundation-qa.nba.com"
+  - "nbafoundation.nba.com"
+  - "payment.nba.com"
+  - "smm.events.nba.com"
+  - "stats.2kleague.nba.com"
+  - "totalhealth.nba.com"
+
+  # --- evergent.com (1) ---
+  - "evergent.com"
+
+  # --- wnba.com (1) ---
+  - "leaguepass.wnba.com"
