@@ -134,18 +134,68 @@ cannot claim enforcement it does not have.
 │   │   ├── rules.py          # RuleSet, RuleEnforcement, RateBudget
 │   │   ├── halt.py           # sticky stop-testing switch
 │   │   ├── audit.py          # append-only SQLite audit log
-│   │   ├── evidence.py       # request/response evidence store
+│   │   ├── evidence.py       # request/response evidence store (per program)
+│   │   ├── engagement.py     # engagement + hypothesis models (stop/resume)
+│   │   ├── findings.py       # finding model + the validation gate
+│   │   ├── store.py          # JSON persistence, scope stamping, evidence
+│   │   ├── reporting.py      # report drafts from VALIDATED findings only
+│   │   ├── redaction.py      # scrub tokens/cookies/keys/passwords/PII
 │   │   ├── netguard.py       # process-wide socket guard
 │   │   ├── targets.py        # target parsing/normalization
 │   │   └── errors.py
+│   ├── statecli.py           # engagement/hypothesis/finding/evidence/report commands
 │   ├── tools/http_client.py  # ControlledHTTPClient — the only egress point
 │   ├── agents/               # base agent + reference ProbeAgent
 │   └── workflows/            # sequential agent composition
+├── CLAUDE.md                 # how Claude Code operates this workspace
+├── agents/                   # Claude Code role instructions (*.md)
 ├── programs/                 # one file or one directory per engagement
-├── state/                    # SQLite DB, audit JSONL, halts (gitignored)
-├── evidence/                 # stored request/response pairs (gitignored)
-├── reports/                  # report output (gitignored)
+├── state/                    # engagement.json, hypotheses.json, findings.json,
+│                             #   sessions/, halts/, SQLite DB (gitignored)
+├── evidence/<finding-id>/    # metadata, request, response, reproduction, screenshots
+├── reports/drafts/           # generated report drafts (gitignored)
 └── tests/
+```
+
+## Persistent engagement state
+
+Work stops and resumes across sessions. State is typed JSON managed through
+`bb`, never hand-edited files:
+
+- `state/engagement.json` — active program, target, stage, completed work,
+  open hypotheses, pending tasks, last activity, session notes.
+- `state/hypotheses.json` — hypotheses through `IDEA → INVESTIGATING →
+  CANDIDATE → VALIDATING → VALIDATED → READY_FOR_REPORT` (or `REJECTED`).
+- `state/findings.json` — findings through `CANDIDATE → VALIDATING →
+  VALIDATED → READY_FOR_MANUAL_REVIEW` (or `REJECTED`), each with its
+  validation record and evidence references.
+- `evidence/<finding-id>/` — `metadata.json`, `request.txt`, `response.txt`,
+  `reproduction.md`, `screenshots/`. Text is redacted on write.
+
+Two things are enforced mechanically, not by convention:
+
+- **Scope is stamped from the engine.** A finding's `scope_status` is
+  computed by the real scope engine when it is created or its target changes
+  — whatever the caller typed is ignored.
+- **The validation gate.** `bb finding state <id> VALIDATED` refuses unless
+  all six requirements hold: target IN_SCOPE, reproduced ≥ 2×, evidence on
+  disk, a demonstrated boundary/impact, alternative explanations recorded,
+  and exclusions checked. `bb finding show <id>` lists what is still missing.
+
+**Report drafts are generated only from VALIDATED findings**, into
+`reports/drafts/<finding-id>.md`, with a fixed section structure; missing
+fields are marked as gaps, never invented. The draft's final state is
+`READY_FOR_MANUAL_REVIEW`. Nothing here submits or discloses.
+
+```bash
+bb engagement start nba -t www.nba.com     # then: bb engagement resume
+bb hypothesis create "Order API IDOR" -e /api/v1/orders/{id} --test "own vs adjacent id"
+bb finding create "IDOR in order API" -t www.nba.com -e /api/v1/orders/8840 --severity high
+bb evidence attach FINDING-001 --request req.txt --response res.txt
+bb finding update FINDING-001 --demonstrated-impact "…" --alternatives "…" \
+   --boundary-demonstrated --exclusions-checked --reproduced
+bb finding state FINDING-001 VALIDATED
+bb report draft FINDING-001                # -> reports/drafts/FINDING-001.md
 ```
 
 ## Install
@@ -253,7 +303,7 @@ Redirects are never followed by the transport. When a program opts into
 pytest
 ```
 
-234 tests, fully offline — `httpx.MockTransport` for HTTP, a fake clock for
+284 tests, fully offline — `httpx.MockTransport` for HTTP, a fake clock for
 the limiter, a loopback socket for the guard. They prove:
 
 - `UNKNOWN` targets are blocked (engine and client, transport never called)
@@ -265,6 +315,9 @@ the limiter, a loopback socket for the guard. They prove:
 - blocked requests do not consume the rate budget
 - the audit log is append-only
 - agents cannot import or reach the network directly
+- redaction scrubs tokens, cookies, keys and passwords; the validation gate
+  refuses to mark a finding VALIDATED until every requirement holds; report
+  drafts come only from validated findings and never invent missing fields
 
 and for the NBA profile specifically (129 tests):
 

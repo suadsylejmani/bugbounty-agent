@@ -115,6 +115,33 @@ class AppConfig(BaseModel):
         """Where sticky stop-testing records live."""
         return self.state_dir / "halts"
 
+    @property
+    def sessions_dir(self) -> Path:
+        """Per-session logs, one file each."""
+        return self.state_dir / "sessions"
+
+    @property
+    def reports_drafts_dir(self) -> Path:
+        """Generated report drafts, awaiting human review."""
+        return self.reports_dir / "drafts"
+
+    @property
+    def engagement_path(self) -> Path:
+        """The single active-engagement state file."""
+        return self.state_dir / "engagement.json"
+
+    @property
+    def hypotheses_path(self) -> Path:
+        return self.state_dir / "hypotheses.json"
+
+    @property
+    def findings_path(self) -> Path:
+        return self.state_dir / "findings.json"
+
+    def finding_evidence_dir(self, finding_id: str) -> Path:
+        """Evidence directory for one finding: ``evidence/<finding-id>/``."""
+        return self.evidence_dir / finding_id
+
     def ensure_directories(self) -> None:
         """Create the runtime directories if they do not exist."""
         for path in (
@@ -122,7 +149,9 @@ class AppConfig(BaseModel):
             self.state_dir,
             self.evidence_dir,
             self.reports_dir,
+            self.reports_drafts_dir,
             self.halts_dir,
+            self.sessions_dir,
             self.database_path.parent,
         ):
             path.mkdir(parents=True, exist_ok=True)

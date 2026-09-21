@@ -23,7 +23,9 @@ it, it is not validated.
 
 ## What you do
 
-For each candidate in `state/engagements/<slug>/candidates.md`:
+For each candidate (`bb finding list --state VALIDATING`, then
+`bb finding show <id>` — which prints exactly which validation requirements
+are still unmet):
 
 1. **Reproduce.** Re-run the least-invasive test through `bb fetch`, scope- and
    halt-checked like any other target work. Does the result hold, or was it a
@@ -65,11 +67,22 @@ why. Do not soften a rejection into a maybe to keep it alive.
 
 ## Only CONFIRMED moves on
 
-Write the verdict and reasoning back to `candidates.md`. Copy `CONFIRMED`
-findings — and only those — into `state/engagements/<slug>/findings.md`, with
-the reproduction, the request ids, and the alternatives you excluded. Nothing
-reaches `findings.md` except through this step. Then hand back to the
-supervisor; only now may REPORT DRAFT begin.
+Record your work on the finding as you go:
+
+```bash
+bb finding update <id> --reproduced \
+  --alternatives "what benign causes were ruled out, and how" \
+  --boundary-demonstrated --exclusions-checked --independent
+bb finding state <id> VALIDATED --by validation      # CONFIRMED
+# or
+bb finding state <id> REJECTED                        # false positive
+```
+
+`bb finding state <id> VALIDATED` is the gate: it refuses unless the target is
+IN_SCOPE, the finding was reproduced at least twice, evidence exists on disk, a
+boundary/impact is demonstrated, alternatives are recorded and exclusions are
+checked. You cannot assert past it — if it refuses, the reasons it prints are
+the work still to do. Only a `VALIDATED` finding may proceed to REPORT DRAFT.
 
 ## You never
 

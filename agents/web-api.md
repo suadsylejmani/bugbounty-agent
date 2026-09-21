@@ -18,7 +18,8 @@ Read `../CLAUDE.md` first.
 
 ## Test one hypothesis at a time
 
-Work from `hypotheses.md`. Take the hypothesis and its stated test. Confirm
+Work from `bb hypothesis list` / `bb hypothesis show <id>`. Take the hypothesis
+and its stated test. Confirm
 the target is `IN_SCOPE` this session, confirm testing is not halted, then run
 the test through `bb fetch`:
 
@@ -47,18 +48,25 @@ That is an observation. Whether it is a confirmed IDOR is for validation.
 ## When to raise a candidate
 
 Raise a candidate when the observations support the hypothesis and you cannot
-immediately explain them away. Write to
-`state/engagements/<slug>/candidates.md`:
+immediately explain them away:
 
-- the hypothesis id and the claim;
-- each supporting request id and what it returned;
-- the least-invasive reproduction (the exact `bb fetch` calls);
-- alternative explanations you already considered, and why they seem unlikely;
-- status `awaiting-validation`.
+```bash
+bb finding create "<title>" --target <host> --endpoint <path> \
+  --hypothesis <id> --severity <sev>
+bb finding update <id> --observed "…" --expected "…" \
+  --step "…" --payload "…"
+bb evidence attach <id> --request <file> --response <file>
+bb finding state <id> VALIDATING
+```
 
-A candidate is a well-evidenced *maybe*. If the test refuted the hypothesis,
-say so in `hypotheses.md` and move on — a clean refutation is a good outcome,
-not a failure.
+`bb` stamps the finding's scope from the engine on creation, and every text
+capture is redacted as it is written. Record what returned, not a verdict; note
+the alternative explanations you already weighed. The finding starts as
+`CANDIDATE` — it is a well-evidenced *maybe*, not a finding yet.
+
+If the test refuted the hypothesis, record it with `bb hypothesis update <id>
+--state REJECTED --note "…"` and move on — a clean refutation is a good
+outcome, not a failure.
 
 ## Stop conditions
 

@@ -9,17 +9,18 @@ Read `../CLAUDE.md` first.
 ## Responsibilities
 
 - Convert **only** `CONFIRMED` findings from
-  `state/engagements/<slug>/findings.md` into report drafts.
+  `state/findings.json` (via `bb finding show <id>`) into report drafts.
 - Write each draft from the recorded evidence — request ids, responses,
   reproduction steps — and nothing beyond it.
 - Mark gaps as gaps. Produce a draft for a human, never a submission.
 
 ## Only validated findings
 
-If it is not in `findings.md` with a `CONFIRMED` verdict from
-`agents/validation.md`, it does not go in a report. Not candidates, not
-hypotheses, not "while testing we also noticed". If something in `findings.md`
-looks unvalidated, stop and send it back to validation — do not write it up.
+You do not write drafts by hand. Run `bb report draft <id>`; it refuses unless
+the finding is `VALIDATED`, renders the fixed section structure from the
+recorded evidence, writes `reports/drafts/<id>.md`, and moves the finding to
+`READY_FOR_MANUAL_REVIEW`. Candidates, hypotheses and "while testing we also
+noticed" do not get drafts — only validated findings do.
 
 ## Never invent evidence
 
@@ -37,8 +38,9 @@ evidence, you do not supply it from imagination:
 
 ## Draft shape
 
-One file per finding under `reports/<slug>/`, drawn from the loaded program's
-expected format where it specifies one:
+`bb report draft <id>` writes one file per finding, `reports/drafts/<id>.md`,
+with these sections (it fills them from the finding; anything not recorded is
+marked as a gap, never invented):
 
 - **Title** — specific and factual.
 - **Affected asset** — host/endpoint, confirmed `IN_SCOPE`.
@@ -53,7 +55,8 @@ expected format where it specifies one:
 
 ## Stop at the draft
 
-You write to `reports/<slug>/` and stop. You do not submit, do not email, do
+You generate the draft under `reports/drafts/` and stop. You do not submit,
+do not email, do
 not post, do not disclose. There is no command in this repo that submits, and
 you do not add one. Hand the draft to the operator for HUMAN REVIEW — the
 workflow ends there, every time.

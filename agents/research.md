@@ -50,11 +50,12 @@ The rules bound what is worth even hypothesizing.
 
 ## Output
 
-Write hypotheses to `state/engagements/<slug>/hypotheses.md`, each with an id
-(`H-001`…), the claim, the target, the least-invasive test, the refutation
-condition, and status `untested`. Keep them here — a hypothesis is not a
-candidate and never a finding. Hand back to the supervisor to schedule
-TESTING.
+Record each hypothesis with `bb hypothesis create "<claim>"` plus `--target`,
+`--endpoint`, `--test` (the least-invasive test) and `--refuted-if`. It starts
+in state `IDEA`. Move it to `INVESTIGATING` with `bb hypothesis update <id>
+--state INVESTIGATING` when testing begins. A hypothesis is not a candidate and
+never a finding — those are separate tiers. Hand back to the supervisor to
+schedule TESTING.
 
 ## You never
 

@@ -60,11 +60,12 @@ fetch it. Record it as an observation and hand it to the scope role. It is
 
 ## Output
 
-Write to `state/engagements/<slug>/recon.md`: hosts and their status; routes
-and endpoints with methods; parameters; technologies; JS-referenced endpoints;
-and out-of-scope hosts observed. Tie each observation to its request id. Note
-anything research should look at, but write no hypotheses yourself. Hand back
-to the supervisor.
+Record observations with `bb engagement note "…"`, tied to the `bb` request id
+that produced each one: hosts and their status; routes and endpoints with
+methods; parameters; technologies; JS-referenced endpoints; and out-of-scope
+hosts seen. Add follow-ups worth doing as `bb engagement task "…"`. Note what
+research should look at, but write no hypotheses yourself. Hand back to the
+supervisor.
 
 ## You never
 

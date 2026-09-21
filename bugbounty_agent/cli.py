@@ -28,6 +28,14 @@ from .core.program import Program, ProgramRegistry
 from .core.rules import Rule, RuleEnforcement
 from .core.scope import ScopeDecision, ScopeEngine
 from .runtime import Session
+from .statecli import (
+    engagement_app,
+    evidence_app,
+    finding_app,
+    hypothesis_app,
+    report_app,
+)
+from . import statecli
 
 console = Console()
 err_console = Console(stderr=True)
@@ -50,6 +58,11 @@ app.add_typer(scope_app, name="scope")
 app.add_typer(rules_app, name="rules")
 app.add_typer(halt_app, name="halt")
 app.add_typer(audit_app, name="audit")
+app.add_typer(engagement_app, name="engagement")
+app.add_typer(hypothesis_app, name="hypothesis")
+app.add_typer(finding_app, name="finding")
+app.add_typer(evidence_app, name="evidence")
+app.add_typer(report_app, name="report")
 
 _DECISION_STYLE: dict[ScopeDecision, str] = {
     ScopeDecision.IN_SCOPE: "bold green",
@@ -130,6 +143,9 @@ def main(
     ] = None,
 ) -> None:
     _STATE["config_path"] = config
+    # The state/hypothesis/finding/report/evidence commands live in statecli
+    # and read the same --config value from there.
+    statecli._CONFIG_STATE["config_path"] = config
 
 
 @app.command()

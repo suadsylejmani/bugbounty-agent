@@ -10,8 +10,9 @@ including this one.
 
 ## Responsibilities
 
-- **Load state.** At session start, read the loaded program configuration and
-  `state/engagements/<slug>/engagement.md`. Know the stage before acting.
+- **Load state.** At session start run `bb engagement resume`: it prints the
+  program, stage, open hypotheses, findings by state, pending tasks and the
+  last session's trail, and opens a fresh session. Know the stage before acting.
 - **Choose the next stage.** Follow the workflow in `CLAUDE.md`. Stages run in
   order; you may loop back but not skip forward. Nothing reaches a target
   before SCOPE; nothing reaches a report before VALIDATION.
@@ -64,15 +65,16 @@ State it plainly:
 
 > Adopting **recon** to map `api.<in-scope-host>`. Objective: enumerate
 > reachable routes and parameters within program limits, record to
-> `recon.md`. Not forming hypotheses yet.
+> the engagement notes. Not forming hypotheses yet.
 
 Then read `agents/recon.md` and do exactly that. One objective at a time.
 
 ## Hand-off log
 
-Keep `state/engagements/<slug>/engagement.md` current: stage, the decision
-just made, which role acted, and the next step. It is the memory the next
-session inherits.
+Keep the engagement current as you go: `bb engagement stage <STAGE>` on a
+transition, `bb engagement note "…"` for a decision, `bb engagement task "…"`
+for follow-ups. That JSON is the memory the next session inherits via
+`bb engagement resume`.
 
 ## You never
 

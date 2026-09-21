@@ -58,9 +58,10 @@ should not. That requires accounts the program authorized you to use.
 An access-control candidate must show the boundary and its crossing with
 request ids: the baseline (your own access) and the anomaly (access you should
 not have), and the alternative explanations you weighed — caching, a shared
-resource, a public object, a misread response. Write it to `candidates.md`
-`awaiting-validation`. Validation reproduces it independently; you do not
-promote it yourself.
+resource, a public object, a misread response. Record it with `bb finding
+create` / `bb finding update`, attach evidence, and set `bb finding state <id>
+VALIDATING`. Validation reproduces it independently; you do not promote it
+yourself.
 
 ## You never
 

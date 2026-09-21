@@ -10,13 +10,20 @@ dist/
 .mypy_cache/
 .DS_Store
 
-# Runtime artifacts: never commit engagement data.
+# Runtime state and third-party data: keep the directory skeleton, never the
+# contents (engagement.json, findings, evidence captures, report drafts).
 state/*
 !state/.gitkeep
+!state/sessions/
+state/sessions/*
+!state/sessions/.gitkeep
 evidence/*
 !evidence/.gitkeep
 reports/*
 !reports/.gitkeep
+!reports/drafts/
+reports/drafts/*
+!reports/drafts/.gitkeep
 
 # Local overrides
 bugbounty.local.yaml

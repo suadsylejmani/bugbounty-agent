@@ -153,28 +153,39 @@ Report why it halted and stop.
 
 ## State
 
+State is typed JSON managed through `bb`, not free-form files you hand-edit.
+It survives across sessions, which is what makes stop-and-resume work.
+
 ```
-state/engagements/<slug>/
-├── engagement.md     current stage, decisions, session log
-├── recon.md          observed hosts, routes, parameters, technologies
-├── hypotheses.md     falsifiable claims, untested or in progress
-├── candidates.md     tests that support a hypothesis, awaiting validation
-└── findings.md       validated only — nothing arrives here except via validation.md
-reports/<slug>/       drafts for human review
-evidence/<slug>/      request/response pairs, written by bb
+state/engagement.json     active program, current target, stage, completed
+                          work, current hypotheses, pending tasks, last
+                          activity, session notes
+state/hypotheses.json     every hypothesis (IDEA … READY_FOR_REPORT)
+state/findings.json       every finding, with its validation record
+state/sessions/<id>.json  per-session logs, for the resume briefing
 state/halts/<slug>.json   sticky stop-testing record
+evidence/<finding-id>/    metadata.json, request.txt, response.txt,
+                          reproduction.md, screenshots/ — redacted on write
+reports/drafts/<finding-id>.md   generated from VALIDATED findings only
 ```
 
-Create these on first use. Keep the three tiers strictly separate: moving an
-entry between files is a decision you state out loud, with the criterion that
-justified it.
+Prefer the `bb` commands below over editing these files by hand. They enforce
+what the JSON cannot express on its own: scope is stamped from the engine, the
+validation gate is checked before a finding may become `VALIDATED`, and text
+evidence is redacted as it is written.
 
-All of it is gitignored. It contains third-party data — do not copy it
+Keep the tiers separate. A hypothesis is not a candidate finding; a candidate
+is not a validated finding. Promotion happens through `bb ... state`, which
+refuses illegal jumps.
+
+All of it is gitignored — it contains third-party data. Do not copy it
 anywhere it does not need to be, and delete it when the engagement closes.
 
 ---
 
 ## Commands
+
+Reconnaissance and rules:
 
 ```bash
 bb programs list                          # configured programs
@@ -185,12 +196,40 @@ bb rules policy <slug>                    # render policy.md
 bb fetch <slug> <url> [-X METHOD]         # THE ONLY WAY TO REACH A TARGET
 bb halt show|trip|clear <slug>            # stop-testing switch
 bb audit tail -n 50 [-p <slug>]           # what actually happened
-bb audit stats [-p <slug>]
+```
+
+Persistent engagement, so work can stop and resume:
+
+```bash
+bb engagement start <slug> [-t <target>]  # begin / re-point; opens a session
+bb engagement resume                      # briefing + new session — run at session start
+bb engagement show | stage <STAGE> | note "…" | task "…" [--done]
+
+bb hypothesis create "<claim>" [-t <target>] [-e <endpoint>] [--test "…"]
+bb hypothesis update <id> [--state <STATE>] [--note "…"] | list | show <id>
+
+bb finding create "<title>" [-t <target>] [-e <endpoint>] [--hypothesis <id>] [--severity …]
+bb finding update <id> [--demonstrated-impact "…"] [--alternatives "…"]
+                       [--boundary-demonstrated] [--exclusions-checked] [--reproduced] …
+bb finding state <id> <STATE>             # VALIDATED enforces the validation gate
+bb finding list [--state <STATE>] | show <id>   # `show` prints the gate's blockers
+
+bb evidence attach <id> --request F --response F [--reproduction F] [--screenshot F]
+                       [--redact-pii] [--redact "<literal>"]
+
+bb report draft <id>                      # VALIDATED only → reports/drafts/<id>.md,
+                                          # then READY_FOR_MANUAL_REVIEW
 ```
 
 `bb fetch` runs halt → scope → policy → rate limit → request → audit. A
 refusal means no packet left the machine. When it refuses, that is the answer
 — read the reason, do not route around it.
+
+`bb finding state <id> VALIDATED` refuses unless all six validation
+requirements are met: target IN_SCOPE, reproduced at least twice, evidence on
+disk, a demonstrated boundary/impact, alternative explanations recorded, and
+exclusions checked. `bb finding show <id>` lists exactly what is still
+missing. This is mechanical — you cannot assert your way past it.
 
 ---
 

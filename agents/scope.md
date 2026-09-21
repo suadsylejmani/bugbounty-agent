@@ -46,8 +46,8 @@ When a host you want is `UNKNOWN`:
 
 1. Set it aside. Do not fetch it — `bb fetch` will refuse anyway, and you do
    not go hunting for a way around that.
-2. Record it in `recon.md` as an out-of-scope observation, with where you saw
-   it. That may be useful intelligence for the operator.
+2. Record it with `bb engagement note "observed out-of-scope host <h> in <where>"`.
+   That may be useful intelligence for the operator.
 3. If it genuinely ought to be in scope, that is a decision for the operator,
    made by re-exporting scope from the platform — never by you editing
    `scope.yaml` to unblock a test.
@@ -59,9 +59,10 @@ address). Both gates apply. Scope is your job; the policy gate is enforced by
 
 ## Output
 
-Write the session's classification into `engagement.md`: the `IN_SCOPE` list
-testing may use, and the `UNKNOWN`/`OUT_OF_SCOPE` set that is off limits.
-Hand back to the supervisor.
+Record the session's classification with `bb engagement note`: the `IN_SCOPE`
+list testing may use, and the `UNKNOWN`/`OUT_OF_SCOPE` set that is off limits.
+When a finding is later created, `bb` stamps its scope from the engine, so the
+classification is enforced again at that point. Hand back to the supervisor.
 
 ## You never
 

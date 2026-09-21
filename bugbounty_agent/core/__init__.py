@@ -18,7 +18,22 @@ from .errors import (
     RequestBlockedError,
     ScopeViolationError,
 )
+from .engagement import (
+    EngagementState,
+    Hypothesis,
+    HypothesisBook,
+    HypothesisState,
+    SessionLog,
+    WorkflowStage,
+)
 from .evidence import EvidenceRecord, EvidenceStore
+from .findings import (
+    Finding,
+    FindingBook,
+    FindingState,
+    Severity,
+    ValidationRecord,
+)
 from .netguard import (
     install_network_guard,
     network_is_sanctioned,
@@ -26,13 +41,36 @@ from .netguard import (
     uninstall_network_guard,
 )
 from .policy import PolicyConfig, PolicyEngine, PolicyEvaluation, ProgramStatus, RequestSpec
-from .program import Program, ProgramRegistry, load_program_file
+from .program import Program, ProgramRegistry, load_program, load_program_file
+from .redaction import Redactor, redact_headers, redact_json, redact_text
+from .reporting import generate_report_draft, render_report
 from .ratelimit import RateLimitConfig, RateLimiter
 from .scope import ScopeConfig, ScopeDecision, ScopeEngine, ScopeEvaluation
+from .store import EngagementStore, StateError
 from .targets import TargetRef, parse_target
 
 __all__ = [
     "AppConfig",
+    "render_report",
+    "redact_text",
+    "redact_json",
+    "redact_headers",
+    "load_program",
+    "generate_report_draft",
+    "WorkflowStage",
+    "ValidationRecord",
+    "StateError",
+    "Severity",
+    "SessionLog",
+    "Redactor",
+    "HypothesisState",
+    "HypothesisBook",
+    "Hypothesis",
+    "FindingState",
+    "FindingBook",
+    "Finding",
+    "EngagementStore",
+    "EngagementState",
     "AuditDecision",
     "AuditEvent",
     "AuditLog",
