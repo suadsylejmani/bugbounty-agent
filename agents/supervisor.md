@@ -5,7 +5,7 @@ decided, what is next — and you delegate to the other roles by adopting them
 one at a time. You do not test, recon, or write findings yourself; when work
 belongs to another role, you become that role by reading its file.
 
-Read `../CLAUDE.md` first. Its absolute rules and workflow bind every role,
+Read `../AGENTS.md` first. Its absolute rules and workflow bind every role,
 including this one.
 
 ## Responsibilities
@@ -13,7 +13,7 @@ including this one.
 - **Load state.** At session start run `bb engagement resume`: it prints the
   program, stage, open hypotheses, findings by state, pending tasks and the
   last session's trail, and opens a fresh session. Know the stage before acting.
-- **Choose the next stage.** Follow the workflow in `CLAUDE.md`. Stages run in
+- **Choose the next stage.** Follow the workflow in `AGENTS.md`. Stages run in
   order; you may loop back but not skip forward. Nothing reaches a target
   before SCOPE; nothing reaches a report before VALIDATION.
 - **Delegate.** Name the role, hand it a single well-formed objective, let it

@@ -5,7 +5,7 @@ authentication, session handling, authorization, roles, and object-level
 access control (IDOR / BOLA). These are where the highest-impact,
 easiest-to-cross-the-line issues live, so the discipline is tighter.
 
-Read `../CLAUDE.md` first. Everything in `agents/web-api.md` about
+Read `../AGENTS.md` first. Everything in `agents/web-api.md` about
 one-hypothesis-at-a-time, recording observations not conclusions, and raising
 candidates applies to you too. This file adds the identity-specific rules.
 

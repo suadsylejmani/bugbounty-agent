@@ -150,8 +150,9 @@ cannot claim enforcement it does not have.
 │   ├── tools/http_client.py  # ControlledHTTPClient — the only egress point
 │   ├── agents/               # base agent + reference ProbeAgent
 │   └── workflows/            # sequential agent composition
-├── CLAUDE.md                 # how Claude Code operates this workspace
-├── agents/                   # Claude Code role instructions (*.md)
+├── AGENTS.md                 # operating contract (agent-neutral; Codex + Claude Code)
+├── CLAUDE.md                 # pointer to AGENTS.md (Claude Code auto-loads this)
+├── agents/                   # role instructions (*.md), shared by both agents
 ├── tools/                    # gated utilities: http_request, browser, curl,
 │                             #   js_extract, scope_check, evidence, state
 ├── examples/demo_engagement.py  # runnable local demo of the full workflow
@@ -227,21 +228,32 @@ traffic):
 python examples/demo_engagement.py
 ```
 
-## Starting Claude Code in the repo
+## Starting an agent in the repo
 
-This repository is meant to be *operated by Claude Code*. Open it with the
-Claude Code CLI or the desktop app:
+This repository is meant to be *operated by a coding agent* — Claude Code or
+Codex. The operating contract is [`AGENTS.md`](AGENTS.md): it is agent-neutral
+and the single source of truth, so both agents behave identically here. The
+agent reasons and decides; the `bb` CLI and the `tools/` scripts enforce
+scope, the approval gate, rate limits, evidence capture and the audit log.
+
+**Claude Code** — auto-loads `CLAUDE.md`, which points to `AGENTS.md`:
 
 ```bash
 cd bugbounty-agent
 claude          # or open the folder in the Claude Code desktop app
 ```
 
-`CLAUDE.md` is loaded automatically and is the operating contract: Claude
-reasons and decides; the `bb` CLI and the `tools/` scripts enforce scope, the
-approval gate, rate limits, evidence capture and the audit log. See
-[Claude Code Session Workflow](#claude-code-session-workflow) below for the
-prompt to start with.
+**Codex** — auto-loads `AGENTS.md`:
+
+```bash
+cd bugbounty-agent
+codex           # OpenAI Codex CLI, or the Codex IDE/cloud with this repo
+```
+
+Either way, start with the prompt in
+[Claude Code / Codex Session Workflow](#claude-code--codex-session-workflow)
+below. The guardrails are the same for both because they live in the `bb`
+tooling, not in the agent.
 
 ## Use
 
@@ -312,7 +324,7 @@ bb engagement status              # program, stage, open hypotheses, findings, t
 `start` sets the active program, moves the stage to `SCOPE`, and opens a
 session log under `state/sessions/`. From here the workflow is
 `SCOPE → RESEARCH → RECON → HYPOTHESES → TESTING → CANDIDATE → VALIDATION →
-REPORT DRAFT → HUMAN REVIEW` (see `CLAUDE.md`). Advance a stage with
+REPORT DRAFT → HUMAN REVIEW` (see `AGENTS.md`). Advance a stage with
 `bb engagement stage <STAGE>`, and leave breadcrumbs with
 `bb engagement note "…"` and `bb engagement task "…"`.
 
@@ -401,14 +413,14 @@ filled from the finding's recorded data. Anything not recorded is marked as a
 gap, never invented. The finding then moves to `READY_FOR_MANUAL_REVIEW`.
 There is no submit or disclose command: a human takes it from there.
 
-## Claude Code Session Workflow
+## Claude Code / Codex Session Workflow
 
-Open the repo with Claude Code and start with a prompt like this:
+Open the repo with either agent and start with a prompt like this:
 
 ```text
 Start the engagement for <program>.
 
-Read CLAUDE.md.
+Read AGENTS.md (the operating contract).
 Load the program configuration and imported scope.
 Load any existing engagement state.
 Confirm the program profile and current scope before active testing.
@@ -417,9 +429,9 @@ Maintain hypotheses, findings, evidence, and session state as you work.
 Do not submit anything automatically.
 ```
 
-Claude Code will then, per `CLAUDE.md`:
+The agent will then, per `AGENTS.md`:
 
-1. read `CLAUDE.md` and the role files under `agents/`;
+1. read `AGENTS.md` (Claude Code via its `CLAUDE.md` pointer) and the role files under `agents/`;
 2. run `bb program show <program>`, `bb rules show <program>`,
    `bb halt show <program>` and read `programs/<program>/policy.md`;
 3. run `bb engagement resume` (or `bb engagement start <program>`) to recover

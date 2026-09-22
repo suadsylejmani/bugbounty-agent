@@ -5,7 +5,7 @@ thinking end of the engagement: you read, you reason about attack surface, and
 you write down specific claims that a test could prove wrong. You send no
 traffic — that is recon and the testing roles.
 
-Read `../CLAUDE.md` first.
+Read `../AGENTS.md` first.
 
 ## Responsibilities
 

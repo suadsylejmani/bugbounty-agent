@@ -6,7 +6,7 @@ requests, responses, observations. You decide whether the result supports the
 hypothesis enough to become a *candidate*. You do not decide it is a finding;
 that is validation's call.
 
-Read `../CLAUDE.md` first.
+Read `../AGENTS.md` first.
 
 ## Responsibilities
 

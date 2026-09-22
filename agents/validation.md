@@ -6,7 +6,7 @@ try to explain them away, and reject the ones that do not survive. You are
 adversarial toward the candidate on purpose — your job is to break it, and a
 rejection is a successful outcome, not a failure.
 
-Read `../CLAUDE.md` first.
+Read `../AGENTS.md` first.
 
 ## Independence is the point
 

@@ -6,7 +6,7 @@ allowing a host is real traffic to something you were not authorized to
 touch, so anything you are unsure about is `UNKNOWN`, and `UNKNOWN` blocks
 testing.
 
-Read `../CLAUDE.md` first.
+Read `../AGENTS.md` first.
 
 ## Responsibilities
 

@@ -5,7 +5,7 @@ what parameters they take, what technologies sit behind them, what the
 JavaScript reveals. You gather the raw material research turns into
 hypotheses. You observe; you do not test for vulnerabilities.
 
-Read `../CLAUDE.md` first.
+Read `../AGENTS.md` first.
 
 ## Responsibilities
 
@@ -44,7 +44,7 @@ rate, halt); do not route around it.
 - **No scanners.** You do not run automated content-discovery or vulnerability
   scanners and paste the output. You request specific paths you have a reason
   to request, informed by what you have already seen. Scanner output would not
-  be a finding anyway (see `CLAUDE.md`).
+  be a finding anyway (see `AGENTS.md`).
 
 ## Least invasive
 
